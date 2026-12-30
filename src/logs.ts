@@ -2,7 +2,7 @@
  * The app's console output, `console.log` included. Metro's log drops it, because React Native no
  * longer forwards it, so this reads the app's debugger as React Native DevTools does.
  */
-import { currentLane, debuggerTargets } from "./lanes.ts";
+import { openDebugger } from "./lanes.ts";
 import { sleep } from "./process.ts";
 
 type RemoteObject = {
@@ -35,19 +35,6 @@ export function formatConsoleEvent(event: ConsoleEvent): string {
   const time = new Date(event.timestamp).toTimeString().slice(0, 8);
   const text = event.args.map(show).join(" ").replace(ANSI, "");
   return `${time} ${event.type.padEnd(7)} ${text}`;
-}
-
-async function openDebugger(): Promise<WebSocket> {
-  const { state } = await currentLane();
-  if (!state.metro) throw new Error("This checkout has no Metro. Run `simlane up`.");
-  const targets = await debuggerTargets(state.metro.port).catch(() => {
-    throw new Error(`Metro does not answer on port ${state.metro!.port}. Run \`simlane up\`.`);
-  });
-  const target = targets.at(-1);
-  if (!target) throw new Error("The app is not connected to Metro. Run `simlane up`.");
-  // Metro accepts the socket only from its own origin.
-  const origin = `http://${state.host}:${state.metro.port}`;
-  return new WebSocket(target.webSocketDebuggerUrl, { headers: { Origin: origin } } as never);
 }
 
 /** Streams until the socket closes. Returns the timestamp of the last event it saw. */

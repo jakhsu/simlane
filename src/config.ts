@@ -134,11 +134,18 @@ export function findConfig(from: string): string | undefined {
  * Lets a config import "simlane" before the repository installs it, as with
  * `bunx github:jakhsu/simlane up` on a new Mac.
  */
-function provideSelf() {
+async function provideSelf(from: string) {
+  try {
+    Bun.resolveSync("simlane", from);
+    return;
+  } catch {
+    // Not installed, so the running copy stands in.
+  }
+  const exports = { ...(await import("./index.ts")) };
   Bun.plugin({
     name: "simlane",
     setup(build) {
-      build.module("simlane", () => ({ exports: { defineConfig }, loader: "object" }));
+      build.module("simlane", () => ({ exports, loader: "object" }));
     },
   });
 }
@@ -150,7 +157,7 @@ export async function loadProject(from = process.cwd()): Promise<Project> {
   if (!file) {
     throw new Error(`No ${CONFIG_FILE} in ${from} or above it. Run \`simlane init\` to write one.`);
   }
-  provideSelf();
+  await provideSelf(dirname(file));
   const loaded = (await import(pathToFileURL(file).href)) as { default?: Config };
   const config = loaded.default;
   if (!config?.name || !config.app?.root || !config.app.bundleId) {

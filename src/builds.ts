@@ -7,10 +7,10 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { openCompilationCache } from "./compilation-cache.ts";
-import { appEnv, type Project } from "./config.ts";
+import { appEnv, loadProject, type Project } from "./config.ts";
 import { attempt, run, runVisible, say, trySimctl } from "./process.ts";
 import { CACHE, writeJson } from "./session.ts";
-import { approveScheme, type Simulator } from "./simulators.ts";
+import { approveScheme, listSimulators, type Simulator } from "./simulators.ts";
 
 const DEVICES = join(homedir(), "Library/Developer/CoreSimulator/Devices");
 const STAMP = ".simlane-fingerprint";
@@ -145,6 +145,14 @@ export function buildApp(project: Project, udid: string, wanted: string) {
   const identity = built && appIdentity(built.path);
   if (!identity) throw new Error(`The build finished, but ${app.bundleId} is not installed.`);
   writeJson(recordsFile(project), { ...readRecords(project), [identity]: wanted });
+}
+
+/** Whether the first `simlane up` in `checkout` must build, because no app here can be copied. */
+export async function needsBuild(checkout: string): Promise<boolean> {
+  const project = await loadProject(checkout);
+  const udids = listSimulators().map(({ udid }) => udid);
+  const apps = installedApps(udids, project.config.app.bundleId, readRecords(project));
+  return planApp(apps, "", fingerprint(project)).action === "build";
 }
 
 export function installApp(

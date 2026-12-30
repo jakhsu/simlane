@@ -20,6 +20,33 @@ export function bootedSimulator(current: Current): Simulator {
   return own;
 }
 
+/** The lane of `checkout`, from its own `simlane.config.ts`. */
+export async function laneOf(checkout: string): Promise<Lane> {
+  return (await currentLane(checkout)).lane;
+}
+
+/** The Metro that `simlane up` last started for `checkout`. It may have stopped since. */
+export async function laneMetro(
+  checkout: string,
+): Promise<{ port: number; url: string } | undefined> {
+  const { state } = await currentLane(checkout);
+  if (!state.metro || !state.host) return undefined;
+  return { port: state.metro.port, url: `http://${state.host}:${state.metro.port}` };
+}
+
+/** A CDP socket to the app's JavaScript, through the Metro of `checkout`. */
+export async function openDebugger(checkout?: string): Promise<WebSocket> {
+  const metro = await laneMetro(checkout ?? process.cwd());
+  if (!metro) throw new Error("This checkout has no Metro. Run `simlane up`.");
+  const targets = await debuggerTargets(metro.port).catch(() => {
+    throw new Error(`Metro does not answer on port ${metro.port}. Run \`simlane up\`.`);
+  });
+  const target = targets.at(-1);
+  if (!target) throw new Error("The app is not connected to Metro. Run `simlane up`.");
+  // Metro accepts the socket only from its own origin.
+  return new WebSocket(target.webSocketDebuggerUrl, { headers: { Origin: metro.url } } as never);
+}
+
 type Target = { appId?: string; deviceName?: string; webSocketDebuggerUrl: string };
 
 export async function debuggerTargets(port: number): Promise<Target[]> {

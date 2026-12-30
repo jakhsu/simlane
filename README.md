@@ -30,17 +30,20 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.1.1
-bunx simlane doctor     # says what this Mac lacks, and how to fix it
+bun add -d github:jakhsu/simlane#v0.2.0
+bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
+
+Use `bun run simlane`, not `bunx simlane`: when it is not installed, `bunx` would download whatever
+package has that name on npm.
 
 For agents, install the skill: `npx skills add jakhsu/simlane`.
 
 ## Set up a repository
 
 1. The app needs `expo-dev-client`.
-2. `bunx simlane init <app folder>` writes `simlane.config.ts` in the repository root.
-3. `bunx simlane up`.
+2. `bun run simlane init <app folder>` writes `simlane.config.ts` in the repository root.
+3. `bun run simlane up`.
 
 ```ts
 import { defineConfig } from "simlane";
@@ -63,14 +66,15 @@ export default defineConfig({
 ```
 
 `openApp` is where an app signs in or loads sample data. `flags` adds your own switches to `up`.
-[src/config.ts](src/config.ts) describes every field.
+[src/config.ts](src/config.ts) describes every field. [src/index.ts](src/index.ts) lists what your own
+scripts can import, such as this checkout's simulator, its Metro and the app's debugger.
 
 Two hooks keep a Mac clean:
 
 - In the script that removes a merged worktree: `simlane clean --worktree <path>`. Without a path,
   it deletes every lane whose worktree is gone. Both also delete the Xcode DerivedData
   of workspaces that no longer exist; `--dry-run` lists it first.
-- In Claude Code's `.claude/settings.json`, as a `SessionEnd` hook: `bunx simlane session-end`.
+- In Claude Code's `.claude/settings.json`, as a `SessionEnd` hook: `bun run simlane session-end`.
 
 ## Measure
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { median, report } from "../src/bench.ts";
@@ -12,7 +12,8 @@ import { devHost } from "../src/network.ts";
 import { firstFreePort } from "../src/process.ts";
 import { helperFromList, serveSimBinary } from "../src/serve-sim.ts";
 import { shouldStop } from "../src/session-end.ts";
-import { lane } from "../src/session.ts";
+import { laneMetro } from "../src/lanes.ts";
+import { CACHE, lane, writeState } from "../src/session.ts";
 
 const temporary = () => mkdtempSync(join(tmpdir(), "simlane-"));
 
@@ -30,12 +31,34 @@ describe("config", () => {
     mkdirSync(join(root, "packages/app"), { recursive: true });
     writeFileSync(
       join(root, "simlane.config.ts"),
-      'import { defineConfig } from "simlane";\n' +
+      'import { appIdentity, defineConfig } from "simlane";\nappIdentity("/nowhere");\n' +
         'export default defineConfig({ name: "demo", app: { root: "packages/app", bundleId: "a.b" } });',
     );
     const project = await loadProject(join(root, "packages/app"));
     expect(project.checkout).toBe(root);
     expect(project.appRoot).toBe(join(root, "packages/app"));
+  });
+
+  test("other scripts can ask for a checkout's Metro", async () => {
+    const root = temporary();
+    writeFileSync(
+      join(root, "simlane.config.ts"),
+      'export default { name: "lane-test", app: { root: ".", bundleId: "a.b" } };',
+    );
+    expect(await laneMetro(root)).toBeUndefined();
+    const { directory } = lane("lane-test", root);
+    try {
+      writeState(directory, {
+        checkout: root,
+        host: "192.0.2.1",
+        servers: {},
+        memory: {},
+        metro: { port: 8085, group: 1, key: "" },
+      });
+      expect(await laneMetro(root)).toEqual({ port: 8085, url: "http://192.0.2.1:8085" });
+    } finally {
+      rmSync(join(CACHE, "lanes/lane-test"), { recursive: true, force: true });
+    }
   });
 
   test("says how to start without one", async () => {

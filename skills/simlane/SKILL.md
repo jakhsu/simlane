@@ -8,8 +8,8 @@ description: Runs an Expo app on this git worktree's own iOS simulator with its 
 Each git worktree gets a lane: its own simulator, Metro and servers. Run every command inside the
 worktree you are working in. It then touches only your lane.
 
-If `simlane` is not on the PATH, use `bunx simlane` where the repo depends on it, or
-`bunx github:jakhsu/simlane`.
+If `simlane` is not on the PATH, use `bun run simlane` from the repository root. Do not use
+`bunx simlane`: when it is not installed, that downloads whatever package has the name on npm.
 
 ## Look at a change
 

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { findConfig, loadProject } from "./config.ts";
 import { cleanDerivedData } from "./derived-data.ts";
 import { currentLane } from "./lanes.ts";
 import { say, simctl, stopServer } from "./process.ts";
@@ -52,10 +53,18 @@ export function allLanes(cache = CACHE): { project: string; lane: Lane; state: S
  * cleanup script passes just before it removes that worktree.
  */
 export async function clean(options: { worktree?: string; dryRun: boolean }) {
+  const simulators = listSimulators();
   const targets = allLanes().filter(({ state }) =>
     options.worktree ? state.checkout === options.worktree : !existsSync(state.checkout),
   );
-  const simulators = listSimulators();
+  if (options.worktree && targets.length === 0 && findConfig(process.cwd())) {
+    // The state can be lost while the simulator remains, and its name follows from the path.
+    const { config } = await loadProject();
+    const own = lane(config.name, options.worktree);
+    if (simulators.some(({ name }) => name === own.simulator)) {
+      targets.push({ project: config.name, lane: own, state: readState("", options.worktree) });
+    }
+  }
   for (const { lane: own, state } of targets) {
     const simulator = simulators.find(({ name }) => name === own.simulator);
     if (options.dryRun) {

@@ -13,7 +13,7 @@ type HookInput = { cwd?: string; transcript_path?: string; reason?: string };
 export function shouldStop(input: HookInput, transcript: string): boolean {
   // `/clear` keeps the session and its task going.
   if (input.reason === "clear") return false;
-  return /"command":"(?:[^"\\]|\\.)*?(?:\bsimlane up\b|\bbun run sim\b(?! --stop))/.test(transcript);
+  return /"command":"(?:[^"\\]|\\.)*?\bsimlane up\b/.test(transcript);
 }
 
 /** A Claude Code `SessionEnd` hook. The hook's budget is 1.5 seconds, so the stop runs on its own. */

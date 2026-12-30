@@ -61,7 +61,7 @@ export function allLanes(cache = CACHE): { project: string; lane: Lane; state: S
 
 /**
  * Stops the running lanes, of every project, that nobody used for `hours`. A simulator keeps its
- * app and data, so `simlane up` in that checkout brings the lane back in about half a minute.
+ * app and data, so `simlane up` in that checkout brings the lane back in a minute or two.
  */
 export async function stopIdleLanes(options: {
   hours: number;

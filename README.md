@@ -25,8 +25,8 @@ worktree a lane, and makes a lane cheap:
 - **A limit.** It refuses to boot one simulator too many, and says which worktree holds the others.
 - **No forgotten lanes.** `simlane up` first stops other lanes that nobody used for 4 hours. A lane is
   in use when somebody runs a command on it, or when Metro or a server writes a log, as after an
-  edit. The simulator keeps its app and data, so `simlane up` there brings it back in about half a
-  minute. Tapping by hand in Simulator does not count.
+  edit. The simulator keeps its app and data, so `simlane up` there brings it back in a minute
+  or two. Tapping by hand in Simulator does not count.
 - **Honest taps.** `tap` and `swipe` say whether the screen changed.
 
 ## Install

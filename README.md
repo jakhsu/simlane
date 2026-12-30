@@ -30,7 +30,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.3.1
+bun add -d github:jakhsu/simlane#v0.4.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -65,7 +65,7 @@ export default defineConfig({
 });
 ```
 
-`openApp` is where an app signs in or loads sample data. `flags` adds your own switches to `up`.
+`openApp` is where an app signs in or loads sample data; end it with `app.open()`. `flags` adds your own switches to `up`.
 [src/config.ts](src/config.ts) describes every field. [src/index.ts](src/index.ts) lists what your own
 scripts can import, such as this checkout's simulator, its Metro and the app's debugger.
 

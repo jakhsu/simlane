@@ -42,6 +42,8 @@ export type AppContext = PrepareContext & {
   simctl: (...args: string[]) => string;
   /** Opens the app on this checkout's Metro. It replaces an app that is running. */
   launch: () => void;
+  /** Launches the app unless it is already open on this checkout's Metro, and waits for it. */
+  open: () => Promise<void>;
   stopApp: () => void;
   isConnected: () => Promise<boolean>;
   /** Stops the app, then rewrites its AsyncStorage manifest. */
@@ -103,7 +105,7 @@ export type Config = {
   flags?: Readonly<Record<string, string>>;
   /** Runs before the servers start, for example database migrations. */
   prepare?: (context: PrepareContext) => void | Promise<void>;
-  /** Leaves the app ready to use, for example signed in. The default waits for Metro. */
+  /** Leaves the app ready to use, for example signed in. The default is `(app) => app.open()`. */
   openApp?: (context: AppContext) => void | Promise<void>;
 };
 

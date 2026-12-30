@@ -1,5 +1,5 @@
 import { existsSync, writeFileSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { CONFIG_FILE } from "./config.ts";
 import { attempt, run } from "./process.ts";
 
@@ -27,7 +27,9 @@ export function init(appRoot: string) {
       env: { APP_VARIANT: "development" },
     }),
   ) as ExpoConfig;
-  const name = basename(checkout).replace(/[^A-Za-z0-9-]/g, "-");
+  // A linked worktree has its own folder name; the main checkout has the project's.
+  const common = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
+  const name = basename(dirname(common)).replace(/[^A-Za-z0-9-]/g, "-");
   writeFileSync(file, configSource(name, relative(checkout, appRoot) || ".", expo));
   console.log(`Wrote ${file}. Check bundleId, then run \`simlane doctor\` and \`simlane up\`.`);
 }

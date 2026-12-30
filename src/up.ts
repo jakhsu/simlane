@@ -225,8 +225,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
       relaunch,
       memory,
     });
-    if (config.openApp) await config.openApp(context);
-    else await openOnMetro(context);
+    await (config.openApp ?? ((app) => app.open()))(context);
   };
   await step("Open", async () => {
     try {
@@ -271,20 +270,6 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   return { udid, steps };
 }
 
-async function openOnMetro(context: AppContext) {
-  if (!context.relaunch && (await context.isConnected())) {
-    context.say("already running on this checkout's Metro");
-    return;
-  }
-  context.launch();
-  await context.waitFor(
-    async () => ((await context.isConnected()) ? true : undefined),
-    240_000,
-    () => `The app did not reach Metro within 4 minutes. ${context.metroLog}\n${tail(context.metroLog)}`,
-  );
-  context.say("open on this checkout's Metro");
-}
-
 function appContext(options: {
   current: Current;
   udid: string;
@@ -306,7 +291,7 @@ function appContext(options: {
   const { bundleId } = current.project.config.app;
   let launchedAt = logSize(metroLog);
   const stopApp = () => void trySimctl("terminate", udid, bundleId);
-  return {
+  const app: AppContext = {
     ...shared,
     bundleId,
     simctl,
@@ -353,5 +338,19 @@ function appContext(options: {
         timeoutMs,
         message,
       ),
+    async open() {
+      if (!app.relaunch && (await app.isConnected())) {
+        app.say("already running on this checkout's Metro");
+        return;
+      }
+      app.launch();
+      await app.waitFor(
+        async () => ((await app.isConnected()) ? true : undefined),
+        240_000,
+        () => `The app did not reach Metro within 4 minutes. ${metroLog}\n${tail(metroLog)}`,
+      );
+      app.say("open on this checkout's Metro");
+    },
   };
+  return app;
 }

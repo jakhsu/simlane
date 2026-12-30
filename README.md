@@ -30,7 +30,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.1.0
+bun add -d github:jakhsu/simlane#v0.1.1
 bunx simlane doctor     # says what this Mac lacks, and how to fix it
 ```
 
@@ -68,7 +68,8 @@ export default defineConfig({
 Two hooks keep a Mac clean:
 
 - In the script that removes a merged worktree: `simlane clean --worktree <path>`. Without a path,
-  it deletes every lane whose worktree is gone.
+  it deletes every lane whose worktree is gone. Both also delete the Xcode DerivedData
+  of workspaces that no longer exist; `--dry-run` lists it first.
 - In Claude Code's `.claude/settings.json`, as a `SessionEnd` hook: `bunx simlane session-end`.
 
 ## Measure

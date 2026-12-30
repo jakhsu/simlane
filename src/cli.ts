@@ -37,7 +37,8 @@ This checkout's lane
 Every lane on this Mac
   status                      lanes and booted simulators, with memory
   clean [--worktree <path>] [--dry-run]
-                              delete lanes whose worktree is gone, or the given one
+                              delete lanes whose worktree is gone, or the given one,
+                              and the Xcode DerivedData of deleted workspaces
 
   bench [--reps 3] [--label <text>]
                               time this lane and compare with the last run

@@ -97,6 +97,7 @@ test("deletes DerivedData only when its workspace is gone", () => {
   const folders = [
     { name: `App-${hash}`, workspace: "/gone/App.xcworkspace" },
     { name: `Live-${hash}`, workspace: "/live/App.xcworkspace" },
+    { name: `Unknown-${hash}`, workspace: "" },
     { name: "ModuleCache.noindex", workspace: "" },
   ];
   const plan = planRemoval(folders, (path) => path.startsWith("/live"));

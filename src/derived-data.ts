@@ -15,7 +15,10 @@ const PROJECT_FOLDER = /-[a-z]{28}$/;
 
 export type Folder = { name: string; workspace: string };
 
-/** Folders to delete: their workspace is gone, and it was inside `within` when given. */
+/**
+ * Folders to delete: their workspace is gone, and it was inside `within` when given. A folder that
+ * names no workspace stays, because a build that is still running may own it.
+ */
 export function planRemoval(
   folders: Folder[],
   exists: (path: string) => boolean,
@@ -23,10 +26,8 @@ export function planRemoval(
 ): Folder[] {
   return folders.filter((folder) => {
     if (!PROJECT_FOLDER.test(folder.name)) return false;
-    if (within !== undefined) {
-      if (!folder.workspace || !isInside(folder.workspace, within)) return false;
-    }
-    return !folder.workspace || !exists(folder.workspace);
+    if (!folder.workspace || exists(folder.workspace)) return false;
+    return within === undefined || isInside(folder.workspace, within);
   });
 }
 
@@ -60,7 +61,7 @@ export function cleanDerivedData(options: { worktree?: string; dryRun?: boolean 
   const remove = planRemoval(readFolders(DERIVED_DATA), existsSync, within);
   for (const folder of remove) {
     const path = join(DERIVED_DATA, folder.name);
-    const line = `${path} (${size(path)}, workspace ${folder.workspace || "unknown"})`;
+    const line = `${path} (${size(path)}, workspace ${folder.workspace})`;
     if (options.dryRun) {
       console.log(`Would delete ${line}.`);
       continue;

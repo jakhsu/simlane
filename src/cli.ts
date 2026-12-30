@@ -5,7 +5,7 @@ import { bench } from "./bench.ts";
 import { record, shot } from "./capture.ts";
 import { findConfig, loadProject } from "./config.ts";
 import { doctor } from "./doctor.ts";
-import { clean, down } from "./down.ts";
+import { clean, cleanIdle, down } from "./down.ts";
 import { init } from "./init.ts";
 import { bootedSimulator, currentLane } from "./lanes.ts";
 import { logs } from "./logs.ts";
@@ -39,6 +39,9 @@ Every lane on this Mac
   clean [--worktree <path>] [--dry-run]
                               delete lanes whose worktree is gone, or the given one,
                               and the Xcode DerivedData of deleted workspaces
+  clean --idle <days> [--dry-run]
+                              delete this project's shut-down simulators that nobody used
+                              for that long; the worktrees stay
 
   bench [--reps 3] [--label <text>]
                               time this lane and compare with the last run
@@ -140,8 +143,16 @@ async function main([command, ...args]: string[]): Promise<number | void> {
     case "clean": {
       const { values } = parseArgs({
         args,
-        options: { worktree: { type: "string" }, "dry-run": { type: "boolean", default: false } },
+        options: {
+          worktree: { type: "string" },
+          idle: { type: "string" },
+          "dry-run": { type: "boolean", default: false },
+        },
       });
+      if (values.idle !== undefined) {
+        if (values.worktree) throw new Error("Use --idle or --worktree, not both.");
+        return cleanIdle({ days: positive(values.idle, "--idle"), dryRun: values["dry-run"] });
+      }
       const worktree = values.worktree ? resolve(values.worktree) : undefined;
       return clean({ worktree, dryRun: values["dry-run"] });
     }

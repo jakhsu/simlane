@@ -1,6 +1,6 @@
 {
   "name": "simlane",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "One iOS simulator, Metro and set of dev servers per git worktree, for Expo apps",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/jakhsu/simlane.git" },

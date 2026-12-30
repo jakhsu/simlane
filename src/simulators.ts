@@ -8,6 +8,8 @@ export type Simulator = {
   state: string;
   runtime?: string;
   deviceType?: string;
+  /** ISO time of the last boot, when simctl knows it. */
+  lastUsedAt?: string;
 };
 
 export function parseSimulators(json: string): Simulator[] {
@@ -15,12 +17,13 @@ export function parseSimulators(json: string): Simulator[] {
     devices?: Record<string, (Simulator & { deviceTypeIdentifier?: string })[]>;
   };
   return Object.entries(parsed.devices ?? {}).flatMap(([runtime, devices]) =>
-    devices.map(({ udid, name, state, deviceTypeIdentifier }) => ({
+    devices.map(({ udid, name, state, deviceTypeIdentifier, lastUsedAt }) => ({
       udid,
       name,
       state,
       runtime,
       deviceType: deviceTypeIdentifier,
+      lastUsedAt,
     })),
   );
 }
@@ -83,6 +86,24 @@ export function replacementReason(
   if (major !== undefined && major < minIos) return `it ran iOS ${major}`;
   if (own.deviceType && own.deviceType !== deviceType) return "it was another iPhone model";
   return undefined;
+}
+
+/**
+ * Lane simulators to delete: shut down, and not used since `before`. A lane that needs one again
+ * gets a new one from `simlane up`, so nothing but its app data is lost.
+ */
+export function idleSimulators(
+  simulators: readonly Simulator[],
+  lanes: ReadonlySet<string>,
+  before: Date,
+): Simulator[] {
+  return simulators.filter(
+    ({ name, state, lastUsedAt }) =>
+      lanes.has(name) &&
+      state === "Shutdown" &&
+      lastUsedAt !== undefined &&
+      Date.parse(lastUsedAt) < before.getTime(),
+  );
 }
 
 export function deleteSimulator(udid: string) {

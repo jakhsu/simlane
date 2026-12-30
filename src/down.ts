@@ -1,12 +1,13 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { appSource } from "./builds.ts";
 import { findConfig, loadProject } from "./config.ts";
 import { cleanDerivedData } from "./derived-data.ts";
 import { currentLane } from "./lanes.ts";
 import { say, simctl, stopServer } from "./process.ts";
 import { stopHelper } from "./serve-sim.ts";
 import { CACHE, lane, readState, writeState, type Lane, type State } from "./session.ts";
-import { deleteSimulator, listSimulators } from "./simulators.ts";
+import { checkouts, deleteSimulator, idleSimulators, listSimulators } from "./simulators.ts";
 
 /** Stops one lane's servers, serve-sim and simulator. Never another lane's. */
 async function stopLane(own: Lane, state: State): Promise<boolean> {
@@ -78,4 +79,30 @@ export async function clean(options: { worktree?: string; dryRun: boolean }) {
   }
   if (targets.length === 0) console.log("No lanes to delete.");
   cleanDerivedData(options);
+}
+
+/**
+ * Deletes this project's simulators that nobody used for `days`. Their worktrees stay. One
+ * simulator with an app that matches this checkout's native code stays too: without a copy of it,
+ * the next new lane has to build.
+ */
+export async function cleanIdle(options: { days: number; dryRun: boolean }) {
+  const project = await loadProject();
+  const names = checkouts(project.checkout).map((path) => lane(project.config.name, path).simulator);
+  const simulators = listSimulators();
+  const before = new Date(Date.now() - options.days * 24 * 60 * 60 * 1000);
+  const idle = idleSimulators(simulators, new Set(names), before);
+  const keep = idle.length > 0 ? appSource(project, simulators) : undefined;
+  for (const { udid, name, lastUsedAt } of idle) {
+    const used = `last used ${lastUsedAt!.slice(0, 10)}`;
+    if (udid === keep) {
+      console.log(`Kept ${name}: new lanes copy its app (${used}).`);
+    } else if (options.dryRun) {
+      console.log(`Would delete ${name}: ${used}.`);
+    } else {
+      deleteSimulator(udid);
+      console.log(`Deleted ${name}: ${used}.`);
+    }
+  }
+  if (idle.length === 0) console.log(`No simulator was idle for ${options.days} days.`);
 }

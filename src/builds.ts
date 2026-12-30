@@ -149,10 +149,15 @@ export function buildApp(project: Project, udid: string, wanted: string) {
 
 /** Whether the first `simlane up` in `checkout` must build, because no app here can be copied. */
 export async function needsBuild(checkout: string): Promise<boolean> {
-  const project = await loadProject(checkout);
-  const udids = listSimulators().map(({ udid }) => udid);
+  return appSource(await loadProject(checkout), listSimulators()) === undefined;
+}
+
+/** The simulator whose app the next lane would copy, so a cleanup can leave it. */
+export function appSource(project: Project, simulators: readonly Simulator[]): string | undefined {
+  const udids = simulators.map(({ udid }) => udid);
   const apps = installedApps(udids, project.config.app.bundleId, readRecords(project));
-  return planApp(apps, "", fingerprint(project)).action === "build";
+  const plan = planApp(apps, "", fingerprint(project));
+  return plan.action === "copy" ? plan.app.udid : undefined;
 }
 
 export function installApp(

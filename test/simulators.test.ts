@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  idleSimulators,
   limitError,
   parseSimulators,
   pickRuntime,
@@ -72,6 +73,26 @@ describe("limit", () => {
     expect(simulatorLimit("1", 5)).toBe(1);
     expect(() => simulatorLimit("two")).toThrow("SIMLANE_MAX");
   });
+});
+
+test("only a shut-down lane that nobody used for long is idle", () => {
+  const make = (name: string, state: string, lastUsedAt?: string): Simulator => ({
+    udid: name,
+    name,
+    state,
+    lastUsedAt,
+  });
+  const old = "2026-01-01T00:00:00Z";
+  const simulators = [
+    make("App old", "Shutdown", old),
+    make("App recent", "Shutdown", "2026-01-09T00:00:00Z"),
+    make("App booted", "Booted", old),
+    make("App new", "Shutdown"),
+    make("Someone's iPhone", "Shutdown", old),
+  ];
+  const lanes = new Set(["App old", "App recent", "App booted", "App new"]);
+  const idle = idleSimulators(simulators, lanes, new Date("2026-01-08T00:00:00Z"));
+  expect(idle.map(({ name }) => name)).toEqual(["App old"]);
 });
 
 test("reads simctl's device list", () => {

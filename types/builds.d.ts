@@ -32,6 +32,8 @@ export declare function planApp(apps: readonly DevApp[], target: string, wanted:
 export declare function buildApp(project: Project, udid: string, wanted: string): void;
 /** Whether the first `simlane up` in `checkout` must build, because no app here can be copied. */
 export declare function needsBuild(checkout: string): Promise<boolean>;
+/** The simulator whose app the next lane would copy, so a cleanup can leave it. */
+export declare function appSource(project: Project, simulators: readonly Simulator[]): string | undefined;
 export declare function installApp(project: Project, target: Simulator, simulators: readonly Simulator[]): {
     action: AppPlan["action"];
     fingerprint: string;

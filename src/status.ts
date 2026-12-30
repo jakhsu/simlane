@@ -14,7 +14,7 @@ export function measure(udid: string): { processes: number; gigabytes: number } 
 export function status() {
   const lanes = new Map(allLanes().map((entry) => [entry.lane.simulator, entry]));
   const simulators = listSimulators();
-  for (const { name, udid, state } of simulators) {
+  for (const { name, udid, state, lastUsedAt } of simulators) {
     const own = lanes.get(name);
     if (state !== "Booted" && !own) continue;
     const memory = state === "Booted" ? measure(udid) : undefined;
@@ -24,7 +24,9 @@ export function status() {
           .map(([server, info]) => `${server} :${info!.port}`)
       : [];
     const notes = [
-      state.toLowerCase(),
+      state === "Shutdown" && lastUsedAt
+        ? `shutdown, last used ${lastUsedAt.slice(0, 10)}`
+        : state.toLowerCase(),
       memory && `${memory.gigabytes.toFixed(1)} GB in ${memory.processes} processes`,
       ...servers,
       own ? own.state.checkout : "not a lane",

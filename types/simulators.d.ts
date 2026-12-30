@@ -5,6 +5,8 @@ export type Simulator = {
     state: string;
     runtime?: string;
     deviceType?: string;
+    /** ISO time of the last boot, when simctl knows it. */
+    lastUsedAt?: string;
 };
 export declare function parseSimulators(json: string): Simulator[];
 export declare function listSimulators(): Simulator[];
@@ -25,6 +27,11 @@ export declare function listRuntimes(): Runtime[];
 export declare function pickRuntime(runtimes: readonly Runtime[], deviceType: string, minIos: number): Runtime | undefined;
 /** Why this checkout's simulator must be replaced, if it must. */
 export declare function replacementReason(own: Simulator, deviceType: string, minIos: number): string | undefined;
+/**
+ * Lane simulators to delete: shut down, and not used since `before`. A lane that needs one again
+ * gets a new one from `simlane up`, so nothing but its app data is lost.
+ */
+export declare function idleSimulators(simulators: readonly Simulator[], lanes: ReadonlySet<string>, before: Date): Simulator[];
 export declare function deleteSimulator(udid: string): void;
 /** This checkout's simulator. It is created when missing, and replaced when it no longer fits. */
 export declare function ownSimulator(name: string, simulators: readonly Simulator[], deviceType: string, minIos: number): Simulator;

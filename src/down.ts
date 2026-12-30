@@ -82,7 +82,7 @@ export async function clean(options: { worktree?: string; dryRun: boolean }) {
 }
 
 /**
- * Deletes this project's simulators that nobody used for `days`. Their worktrees stay. One
+ * Deletes this project's simulators that nobody booted for `days`. Their worktrees stay. One
  * simulator with an app that matches this checkout's native code stays too: without a copy of it,
  * the next new lane has to build.
  */
@@ -94,7 +94,7 @@ export async function cleanIdle(options: { days: number; dryRun: boolean }) {
   const idle = idleSimulators(simulators, new Set(names), before);
   const keep = idle.length > 0 ? appSource(project, simulators) : undefined;
   for (const { udid, name, lastUsedAt } of idle) {
-    const used = `last used ${lastUsedAt!.slice(0, 10)}`;
+    const used = `last booted ${lastUsedAt!.slice(0, 10)}`;
     if (udid === keep) {
       console.log(`Kept ${name}: new lanes copy its app (${used}).`);
     } else if (options.dryRun) {
@@ -104,5 +104,5 @@ export async function cleanIdle(options: { days: number; dryRun: boolean }) {
       console.log(`Deleted ${name}: ${used}.`);
     }
   }
-  if (idle.length === 0) console.log(`No simulator was idle for ${options.days} days.`);
+  if (idle.length === 0) console.log(`No shut-down simulator to delete: each was booted in the last ${options.days} days.`);
 }

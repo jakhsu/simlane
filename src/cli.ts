@@ -40,7 +40,7 @@ Every lane on this Mac
                               delete lanes whose worktree is gone, or the given one,
                               and the Xcode DerivedData of deleted workspaces
   clean --idle <days> [--dry-run]
-                              delete this project's shut-down simulators that nobody used
+                              delete this project's shut-down simulators that nobody booted
                               for that long; the worktrees stay
 
   bench [--reps 3] [--label <text>]

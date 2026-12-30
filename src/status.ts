@@ -25,7 +25,7 @@ export function status() {
       : [];
     const notes = [
       state === "Shutdown" && lastUsedAt
-        ? `shutdown, last used ${lastUsedAt.slice(0, 10)}`
+        ? `shutdown, last booted ${lastUsedAt.slice(0, 10)}`
         : state.toLowerCase(),
       memory && `${memory.gigabytes.toFixed(1)} GB in ${memory.processes} processes`,
       ...servers,

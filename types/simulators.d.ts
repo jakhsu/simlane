@@ -28,7 +28,7 @@ export declare function pickRuntime(runtimes: readonly Runtime[], deviceType: st
 /** Why this checkout's simulator must be replaced, if it must. */
 export declare function replacementReason(own: Simulator, deviceType: string, minIos: number): string | undefined;
 /**
- * Lane simulators to delete: shut down, and not used since `before`. A lane that needs one again
+ * Lane simulators to delete: shut down, and not booted since `before`. A lane that needs one again
  * gets a new one from `simlane up`, so nothing but its app data is lost.
  */
 export declare function idleSimulators(simulators: readonly Simulator[], lanes: ReadonlySet<string>, before: Date): Simulator[];

@@ -30,7 +30,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.3.0
+bun add -d github:jakhsu/simlane#v0.3.1
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -74,7 +74,7 @@ Three hooks keep a Mac clean:
 - In the script that removes a merged worktree: `simlane clean --worktree <path>`. Without a path,
   it deletes every lane whose worktree is gone. Both also delete the Xcode DerivedData
   of workspaces that no longer exist; `--dry-run` lists it first.
-- After a pull, or once a day: `simlane clean --idle 7` deletes simulators that nobody used for a
+- After a pull, or once a day: `simlane clean --idle 7` deletes simulators that nobody booted for a
   week. A shut-down simulator uses no memory, but about 0.7 GB of disk. The worktrees stay, and
   `simlane up` makes a new simulator when one is needed.
 - In Claude Code's `.claude/settings.json`, as a `SessionEnd` hook: `bun run simlane session-end`.

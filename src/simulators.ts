@@ -89,7 +89,7 @@ export function replacementReason(
 }
 
 /**
- * Lane simulators to delete: shut down, and not used since `before`. A lane that needs one again
+ * Lane simulators to delete: shut down, and not booted since `before`. A lane that needs one again
  * gets a new one from `simlane up`, so nothing but its app data is lost.
  */
 export function idleSimulators(

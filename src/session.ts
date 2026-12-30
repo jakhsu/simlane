@@ -1,0 +1,57 @@
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+
+export const CACHE = process.env.SIMLANE_HOME || join(homedir(), "Library/Caches/simlane");
+
+/** `key` is what the server was started with. A different key means it must restart. */
+export type ServerState = { port: number; group: number; key: string };
+export type State = {
+  checkout: string;
+  host?: string;
+  servers: Record<string, ServerState>;
+  metro?: ServerState;
+  /** Simulator UDID to what the app's config remembered about it. */
+  memory: Record<string, Record<string, string>>;
+  /** The simulator whose serve-sim helper simlane started. */
+  serveSim?: string;
+};
+
+export type Lane = { id: string; simulator: string; directory: string };
+
+/** Logs and state outlive the command, and Metro watches the checkout, so they live outside it. */
+export function lane(project: string, checkout: string, cache = CACHE): Lane {
+  const hash = createHash("sha256").update(checkout).digest("hex").slice(0, 8);
+  const id = `${basename(checkout)}-${hash}`;
+  return {
+    id,
+    simulator: `${project[0]!.toUpperCase()}${project.slice(1)} ${id}`,
+    directory: join(cache, "lanes", project, id),
+  };
+}
+
+export function readState(directory: string, checkout = ""): State {
+  const file = join(directory, "state.json");
+  const empty: State = { checkout, servers: {}, memory: {} };
+  if (!existsSync(file)) return empty;
+  return { ...empty, ...(JSON.parse(readFileSync(file, "utf8")) as Partial<State>) };
+}
+
+export function writeState(directory: string, state: State) {
+  writeJson(join(directory, "state.json"), state);
+}
+
+export function writeJson(file: string, value: unknown) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** A local history of runs and refusals, so limits can be set from numbers. Never sent anywhere. */
+export function recordEvent(event: Record<string, unknown>, cache = CACHE) {
+  mkdirSync(cache, { recursive: true });
+  appendFileSync(
+    join(cache, "events.jsonl"),
+    `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`,
+  );
+}

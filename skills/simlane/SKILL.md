@@ -1,0 +1,45 @@
+---
+name: simlane
+description: Runs an Expo app on this git worktree's own iOS simulator with its own Metro and servers, and drives it. Use when a repo has simlane.config.ts and you need to see, tap, screenshot, record or read logs from the app; when several agents need simulators at once; or when setting up a Mac or an Expo repo for that.
+---
+
+# simlane
+
+Each git worktree gets a lane: its own simulator, Metro and servers. Run every command inside the
+worktree you are working in. It then touches only your lane.
+
+If `simlane` is not on the PATH, use `bunx simlane` where the repo depends on it, or
+`bunx github:jakhsu/simlane`.
+
+## Look at a change
+
+1. `simlane up`. It is safe to run again: it skips what is done. The first run may build the app,
+   which can take 10 minutes, so run it in the background with a long timeout.
+2. Edit JS. The app updates by itself. Run `up` again only after native changes.
+3. `simlane ax` lists what is on screen as `@eN` refs. Then `simlane tap @eN`, `simlane swipe …`,
+   `simlane type "<text>"`.
+4. `simlane shot` or `simlane record 8` prints a file path. Look at the image before you say that
+   the screen works.
+5. `simlane down` when you finish. An idle lane holds several gigabytes.
+
+`simlane help` lists every command, and the flags this project adds to `up`.
+
+## Rules
+
+- `tap` and `swipe` exit 2 when the screen did not change. Take a screenshot before you send it
+  again: a second tap can undo the first. Do not hide their output with `/dev/null` or `| tail`.
+- Stop only your own lane. Do not use `pkill`, `serve-sim --kill`, or quit Device Hub: each one
+  also stops other sessions' simulators.
+- When `up` refuses because too many simulators are booted, run `simlane status`, and ask the
+  human which one may stop. Do not raise `SIMLANE_MAX` yourself.
+- An empty `ax` after "Device Hub had taken over touch input" is expected. Tap by coordinates from
+  a screenshot, in points, not pixels.
+- A slim simulator has no Siri, Spotlight, iCloud, widgets or universal links. To test those, set
+  `simulator.slimExcept` in the config.
+
+## Set up
+
+- A new Mac: `simlane doctor`, then follow each fix it prints.
+- A new Expo repo: read the README's "Set up a repository" section, then `simlane init`.
+- A slower workflow: `simlane bench`, and compare with the last run. Check `simlane doctor` first,
+  because a Mac that swaps gives false numbers.

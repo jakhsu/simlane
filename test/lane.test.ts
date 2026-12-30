@@ -1,0 +1,122 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { median, report } from "../src/bench.ts";
+import { findConfig, loadProject } from "../src/config.ts";
+import { planRemoval } from "../src/derived-data.ts";
+import { isInputTaken } from "../src/device-hub.ts";
+import { configSource } from "../src/init.ts";
+import { formatConsoleEvent } from "../src/logs.ts";
+import { devHost } from "../src/network.ts";
+import { firstFreePort } from "../src/process.ts";
+import { helperFromList, serveSimBinary } from "../src/serve-sim.ts";
+import { shouldStop } from "../src/session-end.ts";
+import { lane } from "../src/session.ts";
+
+const temporary = () => mkdtempSync(join(tmpdir(), "simlane-"));
+
+test("each checkout has its own lane, outside the checkout", () => {
+  const one = lane("app", "/repo/.worktrees/one", "/cache");
+  const other = lane("app", "/elsewhere/one", "/cache");
+  expect(one.simulator).toMatch(/^App one-[0-9a-f]{8}$/);
+  expect(one.directory).toStartWith("/cache/lanes/app/one-");
+  expect(one.simulator).not.toBe(other.simulator);
+});
+
+describe("config", () => {
+  test("is found from a folder below it", async () => {
+    const root = temporary();
+    mkdirSync(join(root, "packages/app"), { recursive: true });
+    writeFileSync(
+      join(root, "simlane.config.ts"),
+      'import { defineConfig } from "simlane";\n' +
+        'export default defineConfig({ name: "demo", app: { root: "packages/app", bundleId: "a.b" } });',
+    );
+    const project = await loadProject(join(root, "packages/app"));
+    expect(project.checkout).toBe(root);
+    expect(project.appRoot).toBe(join(root, "packages/app"));
+  });
+
+  test("says how to start without one", async () => {
+    expect(findConfig(temporary())).toBeUndefined();
+    expect(loadProject(temporary())).rejects.toThrow("simlane init");
+  });
+
+  test("init takes the bundle identifier and schemes from Expo", () => {
+    const source = configSource("demo", "app", {
+      slug: "demo",
+      scheme: "demo-dev",
+      ios: { bundleIdentifier: "a.b" },
+    });
+    expect(source).toContain('"bundleId": "a.b"');
+    expect(source).toContain('"exp+demo"');
+  });
+});
+
+test("moves past ports that other lanes hold", () => {
+  expect(firstFreePort(8081, (port) => port < 8083)).toBe(8083);
+  expect(() => firstFreePort(8081, () => true, 2)).toThrow("8081 to 8082");
+});
+
+test("prefers the built-in interface, never a VPN", () => {
+  const address = (value: string) =>
+    [{ family: "IPv4", internal: false, address: value }] as never;
+  expect(devHost("", { utun4: address("100.1.1.1"), en0: address("192.168.1.5") })).toBe("192.168.1.5");
+  expect(() => devHost("", { utun4: address("100.1.1.1") })).toThrow("SIMLANE_HOST");
+});
+
+describe("serve-sim", () => {
+  test("finds this simulator's helper among one or several", () => {
+    const a = { device: "A", url: "http://a", pid: 1 };
+    const b = { device: "B", url: "http://b", pid: 2 };
+    expect(helperFromList(JSON.stringify({ running: true, ...a }), "A")).toEqual({ url: "http://a", pid: 1 });
+    expect(helperFromList(JSON.stringify({ streams: [a, b] }), "B")).toEqual({ url: "http://b", pid: 2 });
+    expect(helperFromList(JSON.stringify({ running: true, ...a }), "B")).toBeUndefined();
+  });
+
+  test("uses the pinned copy", () => {
+    expect(serveSimBinary()).toEndWith("node_modules/serve-sim/dist/serve-sim.js");
+  });
+});
+
+test("Device Hub holds the input only when its flag is 1", () => {
+  expect(isInputTaken("com.apple.coredevice.dtuhidd.active 1\n")).toBe(true);
+  expect(isInputTaken("com.apple.coredevice.dtuhidd.active 0\n")).toBe(false);
+});
+
+test("the session hook stops only a lane the session started", () => {
+  const ran = '{"command":"cd app && bunx simlane up"}';
+  expect(shouldStop({ reason: "exit" }, ran)).toBe(true);
+  expect(shouldStop({ reason: "clear" }, ran)).toBe(false);
+  expect(shouldStop({ reason: "exit" }, '{"text":"run simlane up"}')).toBe(false);
+});
+
+test("deletes DerivedData only when its workspace is gone", () => {
+  const hash = "a".repeat(28);
+  const folders = [
+    { name: `App-${hash}`, workspace: "/gone/App.xcworkspace" },
+    { name: `Live-${hash}`, workspace: "/live/App.xcworkspace" },
+    { name: "ModuleCache.noindex", workspace: "" },
+  ];
+  const plan = planRemoval(folders, (path) => path.startsWith("/live"));
+  expect(plan.map(({ name }) => name)).toEqual([`App-${hash}`]);
+});
+
+test("prints objects the way DevTools does", () => {
+  const line = formatConsoleEvent({
+    type: "log",
+    timestamp: 0,
+    args: [
+      { type: "string", value: "user" },
+      { type: "object", preview: { properties: [{ name: "id", type: "number", value: "1" }] } },
+    ],
+  });
+  expect(line).toEndWith("log     user {id: 1}");
+});
+
+test("the benchmark compares medians with the run before", () => {
+  expect(median([3, 1, 2])).toBe(2);
+  expect(median([1, 2, 3, 4])).toBe(2.5);
+  expect(report({ "warm s": [5] }, { "warm s": [10] })[0]).toContain("10.0 before, -50%");
+});

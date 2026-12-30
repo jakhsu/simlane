@@ -1,0 +1,35 @@
+import { existsSync } from "node:fs";
+import { allLanes } from "./down.ts";
+import { attempt, isRunning } from "./process.ts";
+import { listSimulators } from "./simulators.ts";
+
+/** Memory in GB and process count, or undefined without simslim. */
+export function measure(udid: string): { processes: number; gigabytes: number } | undefined {
+  const match = /(\d+) processes, ([\d.]+) (GB|MB)/.exec(attempt(["simslim", "measure", udid]).stdout);
+  if (!match) return undefined;
+  const size = Number(match[2]);
+  return { processes: Number(match[1]), gigabytes: match[3] === "MB" ? size / 1024 : size };
+}
+
+export function status() {
+  const lanes = new Map(allLanes().map((entry) => [entry.lane.simulator, entry]));
+  const simulators = listSimulators();
+  for (const { name, udid, state } of simulators) {
+    const own = lanes.get(name);
+    if (state !== "Booted" && !own) continue;
+    const memory = state === "Booted" ? measure(udid) : undefined;
+    const servers = own
+      ? Object.entries({ ...own.state.servers, Metro: own.state.metro })
+          .filter(([, server]) => isRunning(server))
+          .map(([server, info]) => `${server} :${info!.port}`)
+      : [];
+    const notes = [
+      state.toLowerCase(),
+      memory && `${memory.gigabytes.toFixed(1)} GB in ${memory.processes} processes`,
+      ...servers,
+      own ? own.state.checkout : "not a lane",
+      own && !existsSync(own.state.checkout) && "checkout is gone; `simlane clean` deletes it",
+    ].filter(Boolean);
+    console.log(`${name} (${udid})\n  ${notes.join(" · ")}`);
+  }
+}

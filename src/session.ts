@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -40,6 +48,40 @@ export function readState(directory: string, checkout = ""): State {
 
 export function writeState(directory: string, state: State) {
   writeJson(join(directory, "state.json"), state);
+}
+
+const USED = "used";
+
+export function markUsed(directory: string) {
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, USED), "");
+}
+
+/**
+ * When somebody last ran a command on the lane, or its servers last wrote a log: Metro writes one
+ * when a file changes, and nothing while the app sits still. Undefined for a lane of a simlane
+ * that did not record its commands, because it can be in use without a trace.
+ */
+export function lastUsed(directory: string): Date | undefined {
+  if (!existsSync(join(directory, USED))) return undefined;
+  const times = readdirSync(directory)
+    .filter((name) => name === USED || name.endsWith(".log"))
+    .map((name) => statSync(join(directory, name)).mtimeMs);
+  return new Date(Math.max(...times));
+}
+
+const HOUR = 60 * 60 * 1000;
+
+export function hoursSince(date: Date, now = Date.now()): number {
+  return (now - date.getTime()) / HOUR;
+}
+
+/** After how many hours `simlane up` stops another lane. 0 turns it off. */
+export function idleHours(value: string | undefined): number {
+  if (value === undefined || value === "") return 4;
+  const hours = Number(value);
+  if (!(hours >= 0)) throw new Error(`SIMLANE_IDLE_HOURS must be 0 or more, not "${value}".`);
+  return hours;
 }
 
 export function writeJson(file: string, value: unknown) {

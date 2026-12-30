@@ -22,6 +22,9 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
    the screen works.
 5. `simlane down` when you finish. An idle lane holds several gigabytes.
 
+When a command says that your simulator is not booted, run `simlane up` again. Another checkout's
+`up` stops a lane that nobody used for 4 hours. The app and its data are still there.
+
 `simlane help` lists every command, and the flags this project adds to `up`.
 
 ## Rules

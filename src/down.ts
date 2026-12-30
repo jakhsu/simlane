@@ -4,9 +4,19 @@ import { appSource } from "./builds.ts";
 import { findConfig, loadProject } from "./config.ts";
 import { cleanDerivedData } from "./derived-data.ts";
 import { currentLane } from "./lanes.ts";
-import { say, simctl, stopServer } from "./process.ts";
+import { isRunning, say, simctl, stopServer } from "./process.ts";
 import { stopHelper } from "./serve-sim.ts";
-import { CACHE, lane, readState, writeState, type Lane, type State } from "./session.ts";
+import {
+  CACHE,
+  hoursSince,
+  lane,
+  lastUsed,
+  readState,
+  recordEvent,
+  writeState,
+  type Lane,
+  type State,
+} from "./session.ts";
 import { checkouts, deleteSimulator, idleSimulators, listSimulators } from "./simulators.ts";
 
 /** Stops one lane's servers, serve-sim and simulator. Never another lane's. */
@@ -47,6 +57,40 @@ export function allLanes(cache = CACHE): { project: string; lane: Lane; state: S
       return state.checkout ? [{ project, lane: lane(project, state.checkout, cache), state }] : [];
     }),
   );
+}
+
+/**
+ * Stops the running lanes, of every project, that nobody used for `hours`. A simulator keeps its
+ * app and data, so `simlane up` in that checkout brings the lane back in about half a minute.
+ */
+export async function stopIdleLanes(options: {
+  hours: number;
+  dryRun?: boolean;
+  /** The id of a lane to leave alone. */
+  except?: string;
+}): Promise<number> {
+  const booted = new Set(
+    listSimulators().flatMap(({ name, state }) => (state === "Booted" ? [name] : [])),
+  );
+  let count = 0;
+  for (const { lane: own, state } of allLanes()) {
+    const servers = [state.metro, ...Object.values(state.servers)];
+    if (own.id === options.except) continue;
+    if (!booted.has(own.simulator) && !servers.some((server) => isRunning(server))) continue;
+    // Read just before the stop: stopping the lanes before this one takes seconds.
+    const used = lastUsed(own.directory);
+    if (!used || hoursSince(used) < options.hours) continue;
+    count += 1;
+    const idle = `${own.simulator}: idle for ${hoursSince(used).toFixed(1)} hours (${state.checkout})`;
+    if (options.dryRun) {
+      console.log(`Would stop ${idle}.`);
+      continue;
+    }
+    say("Idle", `stopping ${idle}`);
+    await stopLane(own, state);
+    recordEvent({ event: "idle-stop", lane: own.id, hours: hoursSince(used) });
+  }
+  return count;
 }
 
 /**

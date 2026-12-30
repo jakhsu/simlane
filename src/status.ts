@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { allLanes } from "./down.ts";
 import { attempt, isRunning } from "./process.ts";
+import { hoursSince, lastUsed } from "./session.ts";
 import { listSimulators } from "./simulators.ts";
 
 /** Memory in GB and process count, or undefined without simslim. */
@@ -23,11 +24,14 @@ export function status() {
           .filter(([, server]) => isRunning(server))
           .map(([server, info]) => `${server} :${info!.port}`)
       : [];
+    const used = own && lastUsed(own.lane.directory);
+    const running = state === "Booted" || servers.length > 0;
     const notes = [
       state === "Shutdown" && lastUsedAt
         ? `shutdown, last booted ${lastUsedAt.slice(0, 10)}`
         : state.toLowerCase(),
       memory && `${memory.gigabytes.toFixed(1)} GB in ${memory.processes} processes`,
+      running && used && `idle for ${hoursSince(used).toFixed(1)} hours`,
       ...servers,
       own ? own.state.checkout : "not a lane",
       own && !existsSync(own.state.checkout) && "checkout is gone; `simlane clean` deletes it",

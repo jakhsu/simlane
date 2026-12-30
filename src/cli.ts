@@ -5,7 +5,7 @@ import { bench } from "./bench.ts";
 import { record, shot } from "./capture.ts";
 import { findConfig, loadProject } from "./config.ts";
 import { doctor } from "./doctor.ts";
-import { clean, cleanIdle, down } from "./down.ts";
+import { clean, cleanIdle, down, stopIdleLanes } from "./down.ts";
 import { init } from "./init.ts";
 import { bootedSimulator, currentLane } from "./lanes.ts";
 import { logs } from "./logs.ts";
@@ -35,7 +35,10 @@ This checkout's lane
                               the app's console output, until Ctrl-C
 
 Every lane on this Mac
-  status                      lanes and booted simulators, with memory
+  status                      lanes and booted simulators, with memory and idle time
+  down --idle <hours> [--dry-run]
+                              stop the lanes nobody used for that long; \`up\` does this
+                              for other lanes after 4 hours (SIMLANE_IDLE_HOURS)
   clean [--worktree <path>] [--dry-run]
                               delete lanes whose worktree is gone, or the given one,
                               and the Xcode DerivedData of deleted workspaces
@@ -117,8 +120,21 @@ async function main([command, ...args]: string[]): Promise<number | void> {
       return init(resolve(args[0] ?? "."));
     case "up":
       return runUp(args);
-    case "down":
-      return down();
+    case "down": {
+      const { values } = parseArgs({
+        args,
+        options: { idle: { type: "string" }, "dry-run": { type: "boolean", default: false } },
+      });
+      if (values.idle === undefined) {
+        if (values["dry-run"]) throw new Error("--dry-run needs --idle <hours>.");
+        return down();
+      }
+      const hours = positive(values.idle, "--idle");
+      if ((await stopIdleLanes({ hours, dryRun: values["dry-run"] })) === 0) {
+        console.log(`No running lane was idle for ${hours} hours.`);
+      }
+      return;
+    }
     case "ax":
       return ax(args.includes("--json"));
     case "type":

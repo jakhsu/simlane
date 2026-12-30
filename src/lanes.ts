@@ -1,5 +1,5 @@
 import { loadProject, type Project } from "./config.ts";
-import { lane, readState, type Lane, type State } from "./session.ts";
+import { lane, markUsed, readState, type Lane, type State } from "./session.ts";
 import { listSimulators, type Simulator } from "./simulators.ts";
 
 export type Current = { project: Project; lane: Lane; state: State };
@@ -17,6 +17,7 @@ export function bootedSimulator(current: Current): Simulator {
       `This checkout's simulator (${current.lane.simulator}) is not booted. Run \`simlane up\`.`,
     );
   }
+  markUsed(current.lane.directory);
   return own;
 }
 

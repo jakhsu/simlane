@@ -24,6 +24,16 @@ export type Lane = {
 export declare function lane(project: string, checkout: string, cache?: string): Lane;
 export declare function readState(directory: string, checkout?: string): State;
 export declare function writeState(directory: string, state: State): void;
+export declare function markUsed(directory: string): void;
+/**
+ * When somebody last ran a command on the lane, or its servers last wrote a log: Metro writes one
+ * when a file changes, and nothing while the app sits still. Undefined for a lane of a simlane
+ * that did not record its commands, because it can be in use without a trace.
+ */
+export declare function lastUsed(directory: string): Date | undefined;
+export declare function hoursSince(date: Date, now?: number): number;
+/** After how many hours `simlane up` stops another lane. 0 turns it off. */
+export declare function idleHours(value: string | undefined): number;
 export declare function writeJson(file: string, value: unknown): void;
 /** A local history of runs and refusals, so limits can be set from numbers. Never sent anywhere. */
 export declare function recordEvent(event: Record<string, unknown>, cache?: string): void;

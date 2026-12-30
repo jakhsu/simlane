@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { buildApp, installApp } from "./builds.ts";
 import { DEFAULTS, type AppContext, type FlagValues, type RunningServer } from "./config.ts";
 import { restoreInput } from "./device-hub.ts";
+import { stopIdleLanes } from "./down.ts";
 import { currentLane, debuggerTargets, type Current } from "./lanes.ts";
 import { devHost } from "./network.ts";
 import {
@@ -21,7 +22,7 @@ import {
   waitFor,
 } from "./process.ts";
 import { startHelper } from "./serve-sim.ts";
-import { lane, recordEvent, writeState, type ServerState } from "./session.ts";
+import { idleHours, lane, markUsed, recordEvent, writeState, type ServerState } from "./session.ts";
 import {
   boot,
   checkLimit,
@@ -78,6 +79,16 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   mkdirSync(directory, { recursive: true });
   state.checkout = checkout;
   state.host = host;
+
+  markUsed(directory);
+  const hours = idleHours(process.env.SIMLANE_IDLE_HOURS);
+  if (hours > 0) {
+    await step("Idle", () =>
+      stopIdleLanes({ hours, except: current.lane.id }).catch((error: unknown) =>
+        say("Idle", `could not stop an idle lane: ${error}`),
+      ),
+    );
+  }
 
   // Before the servers start, so a refused run leaves nothing behind.
   await step("Limit", () => {
@@ -251,6 +262,8 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   const preview = await step("Input", () => startHelper(udid, repaired));
   state.serveSim = udid;
   writeState(directory, state);
+  // Again, because a build can take longer than the idle time.
+  markUsed(directory);
   recordEvent({ event: "up", lane: current.lane.id, install: installed.action, steps });
 
   console.log(

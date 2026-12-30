@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { median, report } from "../src/bench.ts";
@@ -13,7 +13,7 @@ import { firstFreePort } from "../src/process.ts";
 import { helperFromList, serveSimBinary } from "../src/serve-sim.ts";
 import { shouldStop } from "../src/session-end.ts";
 import { laneMetro } from "../src/lanes.ts";
-import { CACHE, lane, writeState } from "../src/session.ts";
+import { CACHE, hoursSince, idleHours, lane, lastUsed, markUsed, writeState } from "../src/session.ts";
 
 const temporary = () => mkdtempSync(join(tmpdir(), "simlane-"));
 
@@ -23,6 +23,31 @@ test("each checkout has its own lane, outside the checkout", () => {
   expect(one.simulator).toMatch(/^App one-[0-9a-f]{8}$/);
   expect(one.directory).toStartWith("/cache/lanes/app/one-");
   expect(one.simulator).not.toBe(other.simulator);
+});
+
+test("a lane is used by a command or by a new log line", () => {
+  const directory = temporary();
+  const at = (name: string, hour: number) => {
+    writeFileSync(join(directory, name), "");
+    const time = new Date(Date.UTC(2026, 0, 1, hour));
+    utimesSync(join(directory, name), time, time);
+  };
+  at("metro.log", 5);
+  expect(lastUsed(directory)).toBeUndefined();
+  at("used", 3);
+  at("state.json", 9);
+  expect(lastUsed(directory)?.getUTCHours()).toBe(5);
+  at("used", 7);
+  expect(hoursSince(lastUsed(directory)!, Date.UTC(2026, 0, 1, 11))).toBe(4);
+  markUsed(directory);
+  expect(hoursSince(lastUsed(directory)!)).toBeLessThan(1);
+});
+
+test("the idle time can change or be turned off", () => {
+  expect(idleHours(undefined)).toBe(4);
+  expect(idleHours("0.5")).toBe(0.5);
+  expect(idleHours("0")).toBe(0);
+  expect(() => idleHours("soon")).toThrow("SIMLANE_IDLE_HOURS");
 });
 
 describe("config", () => {

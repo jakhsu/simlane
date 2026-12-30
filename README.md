@@ -23,6 +23,10 @@ worktree a lane, and makes a lane cheap:
   turns off daemons that apps do not use.
 - **Faster builds.** When a build is needed, all worktrees share one Xcode compilation cache.
 - **A limit.** It refuses to boot one simulator too many, and says which worktree holds the others.
+- **No forgotten lanes.** `simlane up` first stops other lanes that nobody used for 4 hours. A lane is
+  in use when somebody runs a command on it, or when Metro or a server writes a log, as after an
+  edit. The simulator keeps its app and data, so `simlane up` there brings it back in about half a
+  minute. Tapping by hand in Simulator does not count.
 - **Honest taps.** `tap` and `swipe` say whether the screen changed.
 
 ## Install
@@ -30,7 +34,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.4.0
+bun add -d github:jakhsu/simlane#v0.5.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -91,6 +95,7 @@ Nothing leaves the Mac.
 | Variable | Effect |
 | --- | --- |
 | `SIMLANE_MAX` | How many other simulators may be booted (default 3) |
+| `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long (default 4; 0 turns it off) |
 | `SIMLANE_HOST` | The address the app uses to reach Metro and the servers (default: the LAN address) |
 | `SIMLANE_BUILD_CACHE=0` | Build without the compilation cache |
 | `SIMLANE_HOME` | Where state, logs and caches live (default `~/Library/Caches/simlane`) |

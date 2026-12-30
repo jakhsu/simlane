@@ -3,22 +3,43 @@
  * its own native code; any other fails at launch with `Cannot find native module`.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { openCompilationCache } from "./compilation-cache.ts";
 import { appEnv, loadProject, type Project } from "./config.ts";
-import { attempt, run, runVisible, say, trySimctl } from "./process.ts";
+import { withoutDeviceHub } from "./device-hub.ts";
+import { attempt, run, runVisible, say, simctl, trySimctl } from "./process.ts";
 import { CACHE, writeJson } from "./session.ts";
 import { approveScheme, listSimulators, type Simulator } from "./simulators.ts";
 
 const DEVICES = join(homedir(), "Library/Developer/CoreSimulator/Devices");
 const STAMP = ".simlane-fingerprint";
 
+/**
+ * How many fingerprints to keep apps of, and how many Watch variants of each. Two, so that a branch
+ * that changes the native code or the Watch app does not push out main's.
+ */
+const KEPT = 2;
+
+/** App identity to the native code it was built from, as `nativeCode` writes it. */
 export type BuildRecords = Record<string, string>;
-export type DevApp = { udid: string; path: string; mtime: number; fingerprint?: string };
+/** `udid` is undefined for a kept copy, which is on no simulator. */
+export type DevApp = { udid?: string; path: string; mtime: number; native?: string };
 export type AppPlan = { action: "keep" } | { action: "copy"; app: DevApp } | { action: "build" };
 
+const appsFolder = (project: Project) => join(CACHE, "apps", project.config.name);
 const recordsFile = (project: Project) => join(CACHE, "builds", `${project.config.name}.json`);
 
 function readRecords(project: Project): BuildRecords {
@@ -58,6 +79,98 @@ export function fingerprint(project: Project): string {
 }
 
 /**
+ * Changes when a file in `folders` changes, is added, moved or deleted. Ignored files do not count:
+ * a prebuild writes some into a target's folder.
+ */
+export function hashSources(root: string, folders: readonly string[]): string {
+  const hash = createHash("sha256");
+  for (const folder of folders) {
+    if (!existsSync(join(root, folder))) throw new Error(`watch.sources: no folder ${folder}.`);
+    const files = run(
+      ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder],
+      { cwd: root },
+    )
+      .split("\0")
+      // Git still lists a deleted file until the deletion is staged.
+      .filter((file) => file && existsSync(join(root, file)));
+    for (const file of [...new Set(files)].sort()) {
+      hash.update(`${file}\0`).update(readFileSync(join(root, file)));
+    }
+  }
+  return hash.digest("hex").slice(0, 12);
+}
+
+/** The Expo fingerprint, and the Watch app's sources when there are any, which Expo leaves out. */
+export function nativeCode(project: Project): string {
+  const { watch } = project.config;
+  const phone = fingerprint(project);
+  return watch ? `${phone}-${hashSources(project.checkout, watch.sources)}` : phone;
+}
+
+/** Without the Watch, an app with an older Watch app inside is good enough. */
+export function matches(native: string | undefined, wanted: string, watch: boolean): boolean {
+  const phone = (code: string | undefined) => code?.split("-")[0];
+  return watch ? native === wanted : phone(native) === phone(wanted);
+}
+
+export function bundleIdOf(app: string): string {
+  return attempt([
+    ...["plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-"],
+    join(app, "Info.plist"),
+  ]).stdout.trim();
+}
+
+/** The Watch app that an iPhone app carries. */
+export function embeddedWatchApp(app: string): string | undefined {
+  const folder = join(app, "Watch");
+  const name = existsSync(folder)
+    ? readdirSync(folder).find((entry) => entry.endsWith(".app"))
+    : undefined;
+  return name && join(folder, name);
+}
+
+/**
+ * Copies of built apps that outlive the simulators, so that deleting the last simulator with an
+ * app does not cost the next lane a build. An APFS clone takes no space while both copies exist.
+ */
+export function keptApps(folder: string): DevApp[] {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder)
+    .filter((entry) => !entry.startsWith("."))
+    .flatMap((native) => {
+      const app = readdirSync(join(folder, native)).find((entry) => entry.endsWith(".app"));
+      if (!app) return [];
+      const mtime = statSync(join(folder, native)).mtimeMs;
+      return [{ path: join(folder, native, app), mtime, native }];
+    });
+}
+
+export function keepApp(folder: string, app: string, native: string, replace = false) {
+  const target = join(folder, native);
+  if (existsSync(target) && !replace) {
+    utimesSync(target, new Date(), new Date());
+  } else {
+    mkdirSync(folder, { recursive: true });
+    // Another lane may install from the folder now, so it appears complete or not at all.
+    const partial = mkdtempSync(join(folder, ".partial-"));
+    try {
+      run(["cp", "-cR", app, join(partial, basename(app))]);
+      rmSync(target, { recursive: true, force: true });
+      renameSync(partial, target);
+    } finally {
+      rmSync(partial, { recursive: true, force: true });
+    }
+  }
+  const newest = keptApps(folder).toSorted((left, right) => right.mtime - left.mtime);
+  const groups = Object.values(Object.groupBy(newest, ({ native }) => native!.split("-")[0]!));
+  for (const [index, apps = []] of groups.entries()) {
+    for (const { path } of apps.slice(index < KEPT ? KEPT : 0)) {
+      rmSync(dirname(path), { recursive: true, force: true });
+    }
+  }
+}
+
+/**
  * Reads the bundles on disk instead of `simctl get_app_container`, which works only on a booted
  * simulator. Copying from another checkout's simulator must not boot it.
  */
@@ -76,23 +189,14 @@ export function installedApps(
       const app = readdirSync(directory).find((entry) => entry.endsWith(".app"));
       if (!app) return [];
       const path = join(directory, app);
-      const id = attempt([
-        "plutil",
-        "-extract",
-        "CFBundleIdentifier",
-        "raw",
-        "-o",
-        "-",
-        join(path, "Info.plist"),
-      ]).stdout.trim();
-      if (id !== bundleId) return [];
+      if (bundleIdOf(path) !== bundleId) return [];
       const identity = appIdentity(path);
       return [
         {
           udid,
           path,
           mtime: statSync(path).mtimeMs,
-          fingerprint: identity ? records[identity] : undefined,
+          native: identity ? records[identity] : undefined,
         },
       ];
     });
@@ -100,10 +204,20 @@ export function installedApps(
 }
 
 /** An app with no record counts as other native code. File times say nothing: a copy is new. */
-export function planApp(apps: readonly DevApp[], target: string, wanted: string): AppPlan {
-  const matching = apps.filter((app) => app.fingerprint === wanted);
+export function planApp(
+  apps: readonly DevApp[],
+  target: string,
+  wanted: string,
+  watch = false,
+): AppPlan {
+  const matching = apps.filter(({ native }) => matches(native, wanted, watch));
   if (matching.some((app) => app.udid === target)) return { action: "keep" };
-  const newest = matching.toSorted((left, right) => right.mtime - left.mtime)[0];
+  // A kept copy first: its build is known, and a simulator can be deleted during the install.
+  const newest = matching.toSorted(
+    (left, right) =>
+      Number(left.udid !== undefined) - Number(right.udid !== undefined) ||
+      right.mtime - left.mtime,
+  )[0];
   return newest ? { action: "copy", app: newest } : { action: "build" };
 }
 
@@ -122,21 +236,60 @@ function prebuild(project: Project, wanted: string) {
   writeFileSync(join(ios, STAMP), `${wanted}\n`);
 }
 
+/**
+ * Entitlements that Expo signs a simulator build for, and only when it builds for one simulator.
+ * Without the signature, Sign in with Apple and universal links fail.
+ */
+function needsSigning(project: Project): boolean {
+  const ios = join(project.appRoot, "ios");
+  const files = readdirSync(ios, { recursive: true, withFileTypes: true }).filter(
+    (entry) => entry.name.endsWith(".entitlements") && !entry.parentPath.includes("/Pods"),
+  );
+  return files.some((entry) =>
+    /com\.apple\.developer\.(associated-domains|applesignin)/.test(
+      readFileSync(join(entry.parentPath, entry.name), "utf8"),
+    ),
+  );
+}
+
 /** Builds and installs the development app, then records what it was built from. */
-export function buildApp(project: Project, udid: string, wanted: string) {
+export async function buildApp(project: Project, udid: string, wanted: string) {
   const { app, build, compilationCache } = project.config;
+  const env = appEnv(project.config);
   // `expo run:ios` opens the app with a link, and the "Open in …?" box would stay on top of it.
   for (const scheme of app.schemes ?? []) trySimctl(...approveScheme(udid, scheme, app.bundleId));
   if (build) {
-    runVisible(build({ udid }), { cwd: project.checkout, env: appEnv(project.config) });
+    await withoutDeviceHub(() => runVisible(build({ udid }), { cwd: project.checkout, env }));
   } else {
-    prebuild(project, wanted);
+    prebuild(project, wanted.split("-")[0]!);
     const cache = compilationCache === false ? undefined : openCompilationCache(project);
-    try {
-      runVisible(["bunx", "expo", "run:ios", "--no-bundler", "--device", udid], {
+    const expo = (...args: string[]) =>
+      runVisible(["bunx", "expo", "run:ios", "--no-bundler", ...args], {
         cwd: project.appRoot,
-        env: { ...appEnv(project.config), ...cache?.env },
+        env: { ...env, ...cache?.env },
       });
+    try {
+      // The cache's xcconfig limits a generic build to this Mac's architecture.
+      const generic =
+        cache !== undefined &&
+        !needsSigning(project) &&
+        // Older Expo versions build only for one simulator.
+        attempt(["bunx", "expo", "run:ios", "--help"], { cwd: project.appRoot }).output.includes(
+          '"generic"',
+        );
+      if (!generic) {
+        await withoutDeviceHub(() => expo("--device", udid));
+      } else {
+        const output = mkdtempSync(join(tmpdir(), "simlane-build-"));
+        try {
+          expo("--device", "generic", "--output", output);
+          const built = readdirSync(output).find((entry) => entry.endsWith(".app"));
+          if (!built) throw new Error("The build finished, but Expo wrote no app.");
+          simctl("install", udid, join(output, built));
+        } finally {
+          rmSync(output, { recursive: true, force: true });
+        }
+      }
     } finally {
       cache?.release();
     }
@@ -145,41 +298,73 @@ export function buildApp(project: Project, udid: string, wanted: string) {
   const identity = built && appIdentity(built.path);
   if (!identity) throw new Error(`The build finished, but ${app.bundleId} is not installed.`);
   writeJson(recordsFile(project), { ...readRecords(project), [identity]: wanted });
+  keepApp(appsFolder(project), built.path, wanted, true);
+}
+
+function planFor(project: Project, target: string, simulators: readonly string[], watch: boolean) {
+  const { bundleId } = project.config.app;
+  const wanted = nativeCode(project);
+  const apps = [
+    ...keptApps(appsFolder(project)),
+    ...installedApps([...new Set(simulators)], bundleId, readRecords(project)),
+  ];
+  return { wanted, apps, plan: planApp(apps, target, wanted, watch) };
 }
 
 /** Whether the first `simlane up` in `checkout` must build, because no app here can be copied. */
 export async function needsBuild(checkout: string): Promise<boolean> {
-  return appSource(await loadProject(checkout), listSimulators()) === undefined;
+  const project = await loadProject(checkout);
+  const udids = listSimulators().map(({ udid }) => udid);
+  return planFor(project, "", udids, false).plan.action === "build";
 }
 
-/** The simulator whose app the next lane would copy, so a cleanup can leave it. */
-export function appSource(project: Project, simulators: readonly Simulator[]): string | undefined {
-  const udids = simulators.map(({ udid }) => udid);
-  const apps = installedApps(udids, project.config.app.bundleId, readRecords(project));
-  const plan = planApp(apps, "", fingerprint(project));
-  return plan.action === "copy" ? plan.app.udid : undefined;
-}
+export type Installed = { action: AppPlan["action"]; native: string };
 
-export function installApp(
+export async function installApp(
   project: Project,
   target: Simulator,
   simulators: readonly Simulator[],
-): { action: AppPlan["action"]; fingerprint: string } {
+  watch: boolean,
+): Promise<Installed> {
   const { bundleId } = project.config.app;
-  const wanted = fingerprint(project);
-  const udids = [...new Set([target.udid, ...simulators.map(({ udid }) => udid)])];
-  const plan = planApp(installedApps(udids, bundleId, readRecords(project)), target.udid, wanted);
+  const udids = [target.udid, ...simulators.map(({ udid }) => udid)];
+  const { wanted, apps, plan } = planFor(project, target.udid, udids, watch);
   if (plan.action === "copy") {
     trySimctl("terminate", target.udid, bundleId);
-    run(["xcrun", "simctl", "install", target.udid, plan.app.path]);
-    say("App", `installed a copy from simulator ${plan.app.udid}`);
+    simctl("install", target.udid, plan.app.path);
+    const from = plan.app.udid ? `from simulator ${plan.app.udid}` : "of the last build";
+    say("App", `installed a copy ${from}`);
   } else if (plan.action === "build") {
+    const what = watch ? "native code and Watch sources" : "native code";
     say(
       "App",
-      `no app on this Mac has this checkout's native code (${wanted.slice(0, 12)}). ` +
+      `no app on this Mac has this checkout's ${what} (${wanted.slice(0, 12)}). ` +
         "Building one, which can take 10 minutes.",
     );
-    buildApp(project, target.udid, wanted);
+    await buildApp(project, target.udid, wanted);
   }
-  return { action: plan.action, fingerprint: wanted };
+  if (plan.action !== "build") {
+    const source =
+      plan.action === "copy" ? plan.app : apps.find(({ udid }) => udid === target.udid);
+    if (source?.native) keepApp(appsFolder(project), source.path, source.native);
+  }
+  return { action: plan.action, native: wanted };
+}
+
+/** Opens the Watch app inside the iPhone app of `phone`, installing it first when it differs. */
+export function installWatchApp(project: Project, phone: string, watch: string) {
+  const [app] = installedApps([phone], project.config.app.bundleId, {});
+  const embedded = app && embeddedWatchApp(app.path);
+  if (!embedded) throw new Error(`${project.config.app.bundleId} carries no Watch app.`);
+  const bundleId = bundleIdOf(embedded);
+  const [installed] = installedApps([watch], bundleId, {});
+  if (installed && appIdentity(installed.path) === appIdentity(embedded)) {
+    simctl("launch", watch, bundleId);
+    say("Watch", "app open");
+    return;
+  }
+  trySimctl("terminate", watch, bundleId);
+  simctl("install", watch, embedded);
+  simctl("launch", watch, bundleId);
+  say("Watch", "installed the app and opened it");
 }

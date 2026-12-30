@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { buildApp, installApp } from "./builds.ts";
+import { buildApp, installApp, installWatchApp } from "./builds.ts";
 import { DEFAULTS, type AppContext, type FlagValues, type RunningServer } from "./config.ts";
 import { restoreInput } from "./device-hub.ts";
 import { stopIdleLanes } from "./down.ts";
@@ -21,7 +21,7 @@ import {
   trySimctl,
   waitFor,
 } from "./process.ts";
-import { startHelper } from "./serve-sim.ts";
+import { serveSim, startHelper } from "./serve-sim.ts";
 import { idleHours, lane, markUsed, recordEvent, writeState, type ServerState } from "./session.ts";
 import {
   boot,
@@ -30,8 +30,10 @@ import {
   findSimulator,
   listSimulators,
   ownSimulator,
+  pairWatch,
   setupCommands,
   simulatorLimit,
+  WATCH_LINK,
 } from "./simulators.ts";
 
 export type UpOptions = {
@@ -40,6 +42,7 @@ export type UpOptions = {
   /** `<server name>=<port>` */
   ports: ReadonlyMap<string, number>;
   narrow: boolean;
+  watch: boolean;
   flags: FlagValues;
 };
 
@@ -62,6 +65,10 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   const current = await currentLane();
   const { project, state } = current;
   const { config, checkout } = project;
+  if (options.watch && !config.watch) {
+    throw new Error("simlane.config.ts has no `watch`, so --watch has no Watch app to open.");
+  }
+  if (options.watch && options.device) throw new Error("Use --watch or --device, not both.");
   const { directory, simulator: simulatorName } = current.lane;
   const host = devHost();
   const steps: StepTimes = {};
@@ -207,15 +214,16 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
     const target = options.device
       ? findSimulator(simulators, options.device)
       : ownSimulator(simulatorName, simulators, type, settings.minIos ?? DEFAULTS.minIos);
-    boot(target, options.device ? false : (settings.slimExcept ?? []));
+    // Always, because a booted iPhone would have to restart for a later --watch.
+    boot(target, options.device ? false : (settings.slimExcept ?? []), config.watch && WATCH_LINK);
     return target;
   });
   const { udid } = simulator;
   const setUp = () => {
     for (const command of setupCommands(udid, config)) simctl(...command);
   };
-  const installed = await step("Install", () => {
-    const result = installApp(project, simulator, listSimulators());
+  const installed = await step("Install", async () => {
+    const result = await installApp(project, simulator, listSimulators(), options.watch);
     // After the install: a grant made before the app is installed does not stick.
     setUp();
     return result;
@@ -245,7 +253,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
       if (!(error instanceof NativeCodeMismatch)) throw error;
       // A record can be wrong, for example after a build in Xcode from changed native sources.
       say("App", "it lacks a native module this code needs. Rebuilding it once.");
-      buildApp(project, udid, installed.fingerprint);
+      await buildApp(project, udid, installed.native);
       setUp();
       await open(true).catch((retry: unknown) => {
         if (!(retry instanceof NativeCodeMismatch)) throw retry;
@@ -262,6 +270,27 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   const preview = await step("Input", () => startHelper(udid, repaired));
   state.serveSim = udid;
   writeState(directory, state);
+  const watch = options.watch
+    ? await step("Watch", async () => {
+        const { deviceType, slimExcept } = config.watch!;
+        const own = ownSimulator(
+          current.lane.watch,
+          listSimulators(),
+          deviceType ?? DEFAULTS.watchDeviceType,
+          0,
+          "watchOS",
+        );
+        pairWatch(own.udid, udid);
+        boot(own, slimExcept ?? [], WATCH_LINK);
+        // Device Hub can hold the Watch's input too. The repair closes apps, so it comes first.
+        const input = serveSim(["repair-input", "-d", own.udid]);
+        installWatchApp(project, udid, own.udid);
+        const url = await startHelper(own.udid, !input.output.includes("no restart needed"));
+        state.watchServeSim = own.udid;
+        writeState(directory, state);
+        return { udid: own.udid, url };
+      })
+    : undefined;
   // Again, because a build can take longer than the idle time.
   markUsed(directory);
   recordEvent({ event: "up", lane: current.lane.id, install: installed.action, steps });
@@ -273,6 +302,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
       `Metro: ${metroUrl}  (log: ${metroLog})`,
       ...Object.entries(servers).map(([name, { url, log }]) => `${name}: ${url}  (log: ${log})`),
       `Watch it: ${preview}`,
+      ...(watch ? [`Apple Watch: ${watch.udid}  (${watch.url})`] : []),
       `Took: ${Object.entries(steps)
         .filter(([, ms]) => ms >= 1000)
         .map(([name, ms]) => `${name} ${(ms / 1000).toFixed(0)}s`)

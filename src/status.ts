@@ -14,10 +14,12 @@ export function measure(udid: string): { processes: number; gigabytes: number } 
 
 export function status() {
   const lanes = new Map(allLanes().map((entry) => [entry.lane.simulator, entry]));
+  const watches = new Map(allLanes().map((entry) => [entry.lane.watch, entry]));
   const simulators = listSimulators();
   for (const { name, udid, state, lastUsedAt } of simulators) {
     const own = lanes.get(name);
     if (state !== "Booted" && !own) continue;
+    const watchOf = watches.get(name);
     const memory = state === "Booted" ? measure(udid) : undefined;
     const servers = own
       ? Object.entries({ ...own.state.servers, Metro: own.state.metro })
@@ -33,7 +35,7 @@ export function status() {
       memory && `${memory.gigabytes.toFixed(1)} GB in ${memory.processes} processes`,
       running && used && `idle for ${hoursSince(used).toFixed(1)} hours`,
       ...servers,
-      own ? own.state.checkout : "not a lane",
+      (own ?? watchOf)?.state.checkout ?? "not a lane",
       own && !existsSync(own.state.checkout) && "checkout is gone; `simlane clean` deletes it",
     ].filter(Boolean);
     console.log(`${name} (${udid})\n  ${notes.join(" · ")}`);

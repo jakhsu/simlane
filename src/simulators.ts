@@ -59,18 +59,19 @@ export function listRuntimes(): Runtime[] {
   return (JSON.parse(simctl("list", "runtimes", "--json")) as { runtimes: Runtime[] }).runtimes;
 }
 
-/** The newest installed iOS that runs `deviceType`, if it is at least `minIos`. */
+/** The newest installed runtime that runs `deviceType`, if its major version is `minimum` or later. */
 export function pickRuntime(
   runtimes: readonly Runtime[],
   deviceType: string,
-  minIos: number,
+  minimum: number,
+  platform = "iOS",
 ): Runtime | undefined {
   return runtimes
     .filter(
       (runtime) =>
-        runtime.platform === "iOS" &&
+        runtime.platform === platform &&
         runtime.isAvailable !== false &&
-        (iosMajor(runtime.identifier) ?? 0) >= minIos &&
+        Number.parseInt(runtime.version, 10) >= minimum &&
         runtime.supportedDeviceTypes?.some((type) => type.identifier === deviceType),
     )
     .sort((left, right) => right.version.localeCompare(left.version, "en", { numeric: true }))[0];
@@ -117,6 +118,7 @@ export function ownSimulator(
   simulators: readonly Simulator[],
   deviceType: string,
   minIos: number,
+  platform = "iOS",
 ): Simulator {
   const own = simulators.find((entry) => entry.name === name);
   if (own) {
@@ -125,28 +127,55 @@ export function ownSimulator(
     deleteSimulator(own.udid);
     say("Simulator", `deleted ${name}: ${reason}`);
   }
-  const runtime = pickRuntime(listRuntimes(), deviceType, minIos);
+  const runtime = pickRuntime(listRuntimes(), deviceType, minIos, platform);
   const model = deviceType.split(".").at(-1)!;
   if (!runtime) {
     throw new Error(
-      `No iOS ${minIos} or later runtime runs ${model}. Install one in Xcode: Settings → Components.`,
+      `No ${platform} runtime${minIos > 0 ? ` ${minIos} or later` : ""} runs ${model}. Install one in Xcode: Settings → Components.`,
     );
   }
   const udid = simctl("create", name, deviceType, runtime.identifier).trim();
-  say("Simulator", `created ${name}: ${model}, iOS ${runtime.version} (${udid})`);
+  say("Simulator", `created ${name}: ${model}, ${platform} ${runtime.version} (${udid})`);
   return { udid, name, state: "Shutdown", runtime: runtime.identifier, deviceType };
 }
+
+type Pairs = { pairs?: Record<string, { watch: { udid: string }; phone: { udid: string } }> };
+
+export function isPaired(pairsJson: string, watch: string, phone: string): boolean {
+  return Object.values((JSON.parse(pairsJson) as Pairs).pairs ?? {}).some(
+    (pair) => pair.watch.udid === watch && pair.phone.udid === phone,
+  );
+}
+
+export function pairWatch(watch: string, phone: string) {
+  if (isPaired(simctl("list", "pairs", "--json"), watch, phone)) return;
+  simctl("pair", watch, phone);
+  say("Watch", "paired with this checkout's iPhone");
+}
+
+/**
+ * What a Watch and its iPhone need to reach each other. `identityservicesd` is in simslim's
+ * "messaging" category, and without it a pair stays "disconnected".
+ */
+export const WATCH_LINK = [
+  "com.apple.wcd",
+  "com.apple.rapportd",
+  "com.apple.companiond",
+  "com.apple.identityservicesd",
+  "com.apple.ids_simd",
+] as const;
 
 /**
  * A stock simulator runs about 300 processes in 4 GB. simslim turns off the daemons an app does
  * not need, then boots it. Without simslim, or when it fails, the simulator boots stock.
  */
-function bootSlim(udid: string, except: readonly string[]) {
+function bootSlim(udid: string, except: readonly string[], keep: readonly string[]) {
   const result = attempt([
     "simslim",
     "on",
     udid,
     ...(except.length > 0 ? ["--except", except.join(",")] : []),
+    ...(keep.length > 0 ? ["--keep", keep.join(",")] : []),
   ]);
   if (result.ok) return say("Simulator", "booted slim with simslim");
   say(
@@ -157,9 +186,13 @@ function bootSlim(udid: string, except: readonly string[]) {
   );
 }
 
-export function boot(simulator: Simulator, slimExcept: readonly string[] | false) {
+export function boot(
+  simulator: Simulator,
+  slimExcept: readonly string[] | false,
+  keep: readonly string[] = [],
+) {
   if (simulator.state === "Booted") return;
-  if (slimExcept !== false) bootSlim(simulator.udid, slimExcept);
+  if (slimExcept !== false) bootSlim(simulator.udid, slimExcept, keep);
   simctl("bootstatus", simulator.udid, "-b");
 }
 
@@ -182,7 +215,10 @@ export function limitError(options: {
   limit: number;
   checkouts: ReadonlyMap<string, string>;
 }): string | undefined {
-  const booted = options.simulators.filter(({ state }) => state === "Booted");
+  // A slim Watch uses about 0.5 GB and belongs to an iPhone that counts already.
+  const booted = options.simulators.filter(
+    ({ state, runtime }) => state === "Booted" && !runtime?.includes("SimRuntime.watchOS-"),
+  );
   const isTarget = ({ udid, name }: Simulator) =>
     udid === options.target.udid || name === options.target.name;
   if (booted.some(isTarget) || booted.length < options.limit) return undefined;

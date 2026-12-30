@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { describeScreen, parseTouch, screenChanges, swipeSteps, toRatio, type Snapshot } from "../src/touch.ts";
+import { describeScreen, parseTouch, screenChanges, swipeSteps, toRatio, watchScreen, type Snapshot } from "../src/touch.ts";
 
 const screen = { width: 400, height: 800 };
 
@@ -48,4 +48,11 @@ test("lists the screen in one short line per element, without the status bar", (
     ],
   });
   expect(lines.slice(1)).toEqual(['@e2 switch "Sound" =1 #sound 20,310']);
+});
+
+test("reads the Watch screen's points from a screenshot", () => {
+  const png = Buffer.alloc(24);
+  png.writeUInt32BE(416, 16);
+  png.writeUInt32BE(496, 20);
+  expect(watchScreen(png)).toEqual({ width: 208, height: 248 });
 });

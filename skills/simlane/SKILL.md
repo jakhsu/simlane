@@ -25,6 +25,10 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
 When a command says that your simulator is not booted, run `simlane up` again. Another checkout's
 `up` stops a lane that nobody used for 4 hours. The app and its data are still there.
 
+For the Apple Watch, when the config has `watch`: `simlane up --watch`, then `tap`, `swipe`, `shot`
+and `record` with `--watch`. It has no `ax`: tap by points, half of the screenshot's pixels, and look
+at the screenshot that `tap` prints.
+
 `simlane help` lists every command, and the flags this project adds to `up`.
 
 ## Rules

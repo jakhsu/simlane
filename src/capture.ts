@@ -4,24 +4,24 @@ import { dirname, join, resolve } from "node:path";
 import { bootedSimulator, currentLane } from "./lanes.ts";
 import { attempt, run, simctl, sleep } from "./process.ts";
 
-async function target(file: string | undefined, extension: string) {
+async function target(file: string | undefined, extension: string, watch: boolean) {
   const current = await currentLane();
-  const { udid } = bootedSimulator(current);
+  const { udid } = bootedSimulator(current, watch);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const path = resolve(file ?? join(current.lane.directory, "captures", `${stamp}.${extension}`));
   mkdirSync(dirname(path), { recursive: true });
   return { udid, path };
 }
 
-export async function shot(file?: string): Promise<string> {
-  const { udid, path } = await target(file, "png");
+export async function shot(file?: string, watch = false): Promise<string> {
+  const { udid, path } = await target(file, "png", watch);
   simctl("io", udid, "screenshot", path);
   return path;
 }
 
 /** Records for `seconds`. */
-export async function record(seconds: number, file?: string): Promise<string> {
-  const { udid, path } = await target(file, "mp4");
+export async function record(seconds: number, file?: string, watch = false): Promise<string> {
+  const { udid, path } = await target(file, "mp4", watch);
   const recorder = spawn(
     "xcrun",
     ["simctl", "io", udid, "recordVideo", "--codec=h264", "--force", path],

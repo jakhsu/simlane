@@ -7,7 +7,7 @@ export type Current = {
     state: State;
 };
 export declare function currentLane(from?: string): Promise<Current>;
-export declare function bootedSimulator(current: Current): Simulator;
+export declare function bootedSimulator(current: Current, watch?: boolean): Simulator;
 /** The lane of `checkout`, from its own `simlane.config.ts`. */
 export declare function laneOf(checkout: string): Promise<Lane>;
 /** The Metro that `simlane up` last started for `checkout`. It may have stopped since. */

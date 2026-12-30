@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { arch } from "node:os";
 import { join } from "node:path";
 import type { Env, Project } from "./config.ts";
 import { claimDirectory, type DirectoryLock } from "./directory-lock.ts";
@@ -29,6 +30,8 @@ export function xcconfig(checkout: string, cas: string): string {
     "SWIFT_ENABLE_PREFIX_MAPPING = YES",
     `SWIFT_OTHER_PREFIX_MAPPINGS = ${mappings}`,
     "SWIFT_ENABLE_EXPLICIT_MODULES = YES",
+    // A build for no simulator in particular would build both architectures.
+    `EXCLUDED_ARCHS = ${arch() === "arm64" ? "x86_64" : "arm64"}`,
     "",
   ].join("\n");
 }

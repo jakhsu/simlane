@@ -24,17 +24,21 @@ export type State = {
   memory: Record<string, Record<string, string>>;
   /** The simulator whose serve-sim helper simlane started. */
   serveSim?: string;
+  /** The same for the Watch. */
+  watchServeSim?: string;
 };
 
-export type Lane = { id: string; simulator: string; directory: string };
+export type Lane = { id: string; simulator: string; watch: string; directory: string };
 
 /** Logs and state outlive the command, and Metro watches the checkout, so they live outside it. */
 export function lane(project: string, checkout: string, cache = CACHE): Lane {
   const hash = createHash("sha256").update(checkout).digest("hex").slice(0, 8);
   const id = `${basename(checkout)}-${hash}`;
+  const simulator = `${project[0]!.toUpperCase()}${project.slice(1)} ${id}`;
   return {
     id,
-    simulator: `${project[0]!.toUpperCase()}${project.slice(1)} ${id}`,
+    simulator,
+    watch: `${simulator} Watch`,
     directory: join(cache, "lanes", project, id),
   };
 }

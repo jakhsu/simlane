@@ -18,7 +18,8 @@ the app wins, and the other session looks at the wrong code without knowing it. 
 worktree a lane, and makes a lane cheap:
 
 - **No rebuild.** It finds an app on any simulator that was built from the same native code, by
-  Expo fingerprint, and copies it.
+  Expo fingerprint, and copies it. It also keeps copies of the latest builds, so deleting every
+  simulator does not cost a build.
 - **Less memory.** It boots simulators with [simslim](https://github.com/MobAI-App/simslim), which
   turns off daemons that apps do not use.
 - **Faster builds.** When a build is needed, all worktrees share one Xcode compilation cache.
@@ -27,6 +28,7 @@ worktree a lane, and makes a lane cheap:
   in use when somebody runs a command on it, or when Metro or a server writes a log, as after an
   edit. The simulator keeps its app and data, so `simlane up` there brings it back in a minute
   or two. Tapping by hand in Simulator does not count.
+- **Apple Watch.** `simlane up --watch` pairs a Watch with the lane's iPhone and opens the Watch app.
 - **Honest taps.** `tap` and `swipe` say whether the screen changed.
 
 ## Install
@@ -34,7 +36,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.5.0
+bun add -d github:jakhsu/simlane#v0.6.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -70,6 +72,12 @@ export default defineConfig({
 ```
 
 `openApp` is where an app signs in or loads sample data; end it with `app.open()`. `flags` adds your own switches to `up`.
+
+For an app with a Watch app inside, add `watch: { sources: ["apps/mobile/targets/watch"] }`. Then
+`simlane up --watch` opens both, and `tap`, `swipe`, `shot` and `record` take `--watch`. Name every
+folder of Watch source: an Expo fingerprint leaves them out, and an old Watch app would look current.
+A change there makes `up --watch` build again; a plain `up` does not.
+
 [src/config.ts](src/config.ts) describes every field. [src/index.ts](src/index.ts) lists what your own
 scripts can import, such as this checkout's simulator, its Metro and the app's debugger.
 
@@ -105,6 +113,9 @@ Nothing leaves the Mac.
 - Expo apps on iOS only.
 - With Xcode 27's Device Hub open, touch input breaks. simlane repairs it, but `ax` is then empty
   until the next boot.
+- The Watch gives no accessibility tree, so there is no `ax`: tap by points and look at the screenshot.
+  Workout mirroring does not work between simulators.
+- A build for Sign in with Apple or associated domains opens Device Hub for a moment; simlane ends it.
 - Slim simulators have no Siri, Spotlight, iCloud, widgets or universal links.
 - The compilation cache turns on Swift explicit modules, which is tested on simulator builds only.
 

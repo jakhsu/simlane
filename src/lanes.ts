@@ -10,11 +10,12 @@ export async function currentLane(from?: string): Promise<Current> {
   return { project, lane: own, state: readState(own.directory, project.checkout) };
 }
 
-export function bootedSimulator(current: Current): Simulator {
-  const own = listSimulators().find(({ name }) => name === current.lane.simulator);
+export function bootedSimulator(current: Current, watch = false): Simulator {
+  const wanted = watch ? current.lane.watch : current.lane.simulator;
+  const own = listSimulators().find(({ name }) => name === wanted);
   if (own?.state !== "Booted") {
     throw new Error(
-      `This checkout's simulator (${current.lane.simulator}) is not booted. Run \`simlane up\`.`,
+      `This checkout's simulator (${wanted}) is not booted. Run \`simlane up${watch ? " --watch" : ""}\`.`,
     );
   }
   markUsed(current.lane.directory);

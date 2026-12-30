@@ -7,6 +7,25 @@ export function isInputTaken(notifyutilOutput: string): boolean {
 }
 
 /**
+ * `expo run:ios` on a simulator opens Device Hub, which then takes over input. When it was not
+ * open before `work`, this ends it again. Only SIGKILL leaves the simulators running: a normal quit
+ * shuts down every one, other sessions' too.
+ */
+export async function withoutDeviceHub<T>(work: () => T): Promise<T> {
+  const open = () => /^\d+/.exec(attempt(["pgrep", "-x", "DeviceHub"]).stdout)?.[0];
+  if (open()) return work();
+  try {
+    return work();
+  } finally {
+    const pid = open();
+    if (pid) {
+      process.kill(Number(pid), "SIGKILL");
+      say("Build", "closed the Device Hub window that the build opened");
+    }
+  }
+}
+
+/**
  * Xcode 27's Device Hub takes over touch and keyboard input of every booted simulator, and
  * `serve-sim tap` then fails. Quitting Device Hub shuts down every simulator, other sessions'
  * too, so this repairs only one, the way `serve-sim repair-input` does. That restarts SpringBoard

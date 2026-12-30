@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { appSource } from "./builds.ts";
 import { findConfig, loadProject } from "./config.ts";
 import { cleanDerivedData } from "./derived-data.ts";
 import { currentLane } from "./lanes.ts";
@@ -29,12 +28,14 @@ async function stopLane(own: Lane, state: State): Promise<boolean> {
     say("Input", "serve-sim stopped");
     stopped = true;
   }
+  if (state.watchServeSim) await stopHelper(state.watchServeSim);
   delete state.serveSim;
+  delete state.watchServeSim;
   writeState(own.directory, state);
-  const simulator = listSimulators().find(({ name }) => name === own.simulator);
-  if (simulator?.state === "Booted") {
-    simctl("shutdown", simulator.udid);
-    say("Simulator", `shut down ${simulator.name}`);
+  for (const { udid, name, state: power } of listSimulators()) {
+    if (power !== "Booted" || (name !== own.simulator && name !== own.watch)) continue;
+    simctl("shutdown", udid);
+    say("Simulator", `shut down ${name}`);
     stopped = true;
   }
   return stopped;
@@ -111,13 +112,14 @@ export async function clean(options: { worktree?: string; dryRun: boolean }) {
     }
   }
   for (const { lane: own, state } of targets) {
-    const simulator = simulators.find(({ name }) => name === own.simulator);
     if (options.dryRun) {
       console.log(`Would delete ${own.simulator} (${state.checkout}).`);
       continue;
     }
     await stopLane(own, state);
-    if (simulator) deleteSimulator(simulator.udid);
+    for (const { udid, name } of simulators) {
+      if (name === own.simulator || name === own.watch) deleteSimulator(udid);
+    }
     rmSync(own.directory, { recursive: true, force: true });
     console.log(`Deleted ${own.simulator}.`);
   }
@@ -126,22 +128,21 @@ export async function clean(options: { worktree?: string; dryRun: boolean }) {
 }
 
 /**
- * Deletes this project's simulators that nobody booted for `days`. Their worktrees stay. One
- * simulator with an app that matches this checkout's native code stays too: without a copy of it,
- * the next new lane has to build.
+ * Deletes this project's simulators that nobody booted for `days`. Their worktrees stay, and so
+ * does a copy of the app, so a new lane still needs no build.
  */
 export async function cleanIdle(options: { days: number; dryRun: boolean }) {
   const project = await loadProject();
-  const names = checkouts(project.checkout).map((path) => lane(project.config.name, path).simulator);
+  const names = checkouts(project.checkout).flatMap((path) => {
+    const { simulator, watch } = lane(project.config.name, path);
+    return [simulator, watch];
+  });
   const simulators = listSimulators();
   const before = new Date(Date.now() - options.days * 24 * 60 * 60 * 1000);
   const idle = idleSimulators(simulators, new Set(names), before);
-  const keep = idle.length > 0 ? appSource(project, simulators) : undefined;
   for (const { udid, name, lastUsedAt } of idle) {
     const used = `last booted ${lastUsedAt!.slice(0, 10)}`;
-    if (udid === keep) {
-      console.log(`Kept ${name}: new lanes copy its app (${used}).`);
-    } else if (options.dryRun) {
+    if (options.dryRun) {
       console.log(`Would delete ${name}: ${used}.`);
     } else {
       deleteSimulator(udid);

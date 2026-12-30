@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  isPaired,
   idleSimulators,
   limitError,
   parseSimulators,
@@ -115,4 +116,22 @@ test("sets up schemes, permissions, location and the app's own commands", () => 
   expect(commands).toContainEqual(["location", "A", "set", "25,121"]);
   expect(commands.map((command) => command[5])).toContain("EXDevMenuShowsAtLaunch");
   expect(commands.at(-1)).toEqual(["ui", "A"]);
+});
+
+test("finds a pair by both of its simulators", () => {
+  const pairs = JSON.stringify({ pairs: { P: { watch: { udid: "W" }, phone: { udid: "A" } } } });
+  expect(isPaired(pairs, "W", "A")).toBe(true);
+  expect(isPaired(pairs, "W", "B")).toBe(false);
+  expect(isPaired("{}", "W", "A")).toBe(false);
+});
+
+test("a booted Watch does not count toward the limit", () => {
+  const watch = {
+    udid: "W",
+    name: "App other Watch",
+    state: "Booted",
+    runtime: "com.apple.CoreSimulator.SimRuntime.watchOS-27-2",
+  };
+  const options = { simulators: [watch], target: { name: "App own" }, checkouts: new Map() };
+  expect(limitError({ ...options, limit: 1 })).toBeUndefined();
 });

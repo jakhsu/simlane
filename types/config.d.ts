@@ -111,6 +111,17 @@ export type Config = {
             udid: string;
         }) => readonly (readonly string[])[];
     };
+    /** Lets `simlane up --watch` pair an Apple Watch and open the Watch app inside the iPhone app. */
+    watch?: {
+        deviceType?: string;
+        /**
+         * Folders of the Watch app's source, relative to the repository root. An Expo fingerprint
+         * leaves them out, so without this `--watch` cannot tell an old Watch app from a new one.
+         */
+        sources: readonly string[];
+        /** simslim categories to leave on, or false to boot with every daemon. */
+        slimExcept?: readonly string[] | false;
+    };
     /** App-specific switches for `simlane up`, such as `--onboarding`. */
     flags?: Readonly<Record<string, string>>;
     /** Runs before the servers start, for example database migrations. */
@@ -122,6 +133,7 @@ export declare function defineConfig(config: Config): Config;
 export declare const DEFAULTS: {
     readonly deviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-17";
     readonly narrowDeviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation";
+    readonly watchDeviceType: "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm";
     readonly minIos: 26;
     readonly limit: 3;
     readonly metroPort: 8081;

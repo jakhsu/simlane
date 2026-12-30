@@ -14,10 +14,13 @@ export type State = {
     memory: Record<string, Record<string, string>>;
     /** The simulator whose serve-sim helper simlane started. */
     serveSim?: string;
+    /** The same for the Watch. */
+    watchServeSim?: string;
 };
 export type Lane = {
     id: string;
     simulator: string;
+    watch: string;
     directory: string;
 };
 /** Logs and state outlive the command, and Metro watches the checkout, so they live outside it. */

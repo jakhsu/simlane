@@ -23,8 +23,8 @@ export type Runtime = {
 /** The iOS major version in a runtime identifier such as `...SimRuntime.iOS-27-2`. */
 export declare function iosMajor(runtime: string | undefined): number | undefined;
 export declare function listRuntimes(): Runtime[];
-/** The newest installed iOS that runs `deviceType`, if it is at least `minIos`. */
-export declare function pickRuntime(runtimes: readonly Runtime[], deviceType: string, minIos: number): Runtime | undefined;
+/** The newest installed runtime that runs `deviceType`, if its major version is `minimum` or later. */
+export declare function pickRuntime(runtimes: readonly Runtime[], deviceType: string, minimum: number, platform?: string): Runtime | undefined;
 /** Why this checkout's simulator must be replaced, if it must. */
 export declare function replacementReason(own: Simulator, deviceType: string, minIos: number): string | undefined;
 /**
@@ -34,8 +34,15 @@ export declare function replacementReason(own: Simulator, deviceType: string, mi
 export declare function idleSimulators(simulators: readonly Simulator[], lanes: ReadonlySet<string>, before: Date): Simulator[];
 export declare function deleteSimulator(udid: string): void;
 /** This checkout's simulator. It is created when missing, and replaced when it no longer fits. */
-export declare function ownSimulator(name: string, simulators: readonly Simulator[], deviceType: string, minIos: number): Simulator;
-export declare function boot(simulator: Simulator, slimExcept: readonly string[] | false): void;
+export declare function ownSimulator(name: string, simulators: readonly Simulator[], deviceType: string, minIos: number, platform?: string): Simulator;
+export declare function isPaired(pairsJson: string, watch: string, phone: string): boolean;
+export declare function pairWatch(watch: string, phone: string): void;
+/**
+ * What a Watch and its iPhone need to reach each other. `identityservicesd` is in simslim's
+ * "messaging" category, and without it a pair stays "disconnected".
+ */
+export declare const WATCH_LINK: readonly ["com.apple.wcd", "com.apple.rapportd", "com.apple.companiond", "com.apple.identityservicesd", "com.apple.ids_simd"];
+export declare function boot(simulator: Simulator, slimExcept: readonly string[] | false, keep?: readonly string[]): void;
 export declare function simulatorLimit(value: string | undefined, configured?: number): number;
 /**
  * Idle sessions leave their simulator and servers running, and past the limit every session

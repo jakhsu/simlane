@@ -101,6 +101,17 @@ export type Config = {
     /** Extra simctl arguments to run after each install, before the app opens. */
     setup?: (simulator: { udid: string }) => readonly (readonly string[])[];
   };
+  /** Lets `simlane up --watch` pair an Apple Watch and open the Watch app inside the iPhone app. */
+  watch?: {
+    deviceType?: string;
+    /**
+     * Folders of the Watch app's source, relative to the repository root. An Expo fingerprint
+     * leaves them out, so without this `--watch` cannot tell an old Watch app from a new one.
+     */
+    sources: readonly string[];
+    /** simslim categories to leave on, or false to boot with every daemon. */
+    slimExcept?: readonly string[] | false;
+  };
   /** App-specific switches for `simlane up`, such as `--onboarding`. */
   flags?: Readonly<Record<string, string>>;
   /** Runs before the servers start, for example database migrations. */
@@ -117,6 +128,7 @@ export const DEFAULTS = {
   deviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
   // The smallest iPhone that runs iOS 27: 375 × 667 points.
   narrowDeviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation",
+  watchDeviceType: "com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-11-46mm",
   minIos: 26,
   limit: 3,
   metroPort: 8081,

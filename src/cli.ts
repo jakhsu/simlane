@@ -22,8 +22,9 @@ Set up
   init [app folder]           write simlane.config.ts from the Expo config
 
 This checkout's lane
-  up [--narrow] [--device <UDID or name>] [--metro-port <port>] [--port <server>=<port>]
-                              start what is missing and open the app; safe to run again
+  up [--narrow] [--watch] [--device <UDID or name>] [--metro-port <port>] [--port <server>=<port>]
+                              start what is missing and open the app; safe to run again.
+                              --watch also pairs an Apple Watch and opens its app
   down                        stop its servers, serve-sim and simulator
   ax [--json]                 what is on screen, with @eN refs and points to tap
   tap <x> <y> | tap @eN       tap, then say whether the screen changed
@@ -31,6 +32,8 @@ This checkout's lane
   type <text>                 type into the focused field
   shot [file]                 save a screenshot and print its path
   record <seconds> [file]     save a video and print its path
+  tap, swipe, shot, record --watch
+                              the same on the Apple Watch, which has no ax: tap by points
   logs [--grep <text>] [--seconds <n>]
                               the app's console output, until Ctrl-C
 
@@ -73,6 +76,7 @@ async function runUp(args: string[]) {
     args,
     options: {
       narrow: { type: "boolean", default: false },
+      watch: { type: "boolean", default: false },
       device: { type: "string" },
       "metro-port": { type: "string" },
       port: { type: "string", multiple: true },
@@ -90,6 +94,7 @@ async function runUp(args: string[]) {
   });
   await up({
     narrow: typed.narrow === true,
+    watch: typed.watch === true,
     device: typed.device as string | undefined,
     metroPort: typed["metro-port"] ? port(typed["metro-port"] as string, "--metro-port") : undefined,
     ports: new Map(ports),
@@ -112,7 +117,18 @@ async function help() {
   if (lines.length > 0) console.log(`\nThis project adds\n${lines.join("\n")}`);
 }
 
-async function main([command, ...args]: string[]): Promise<number | void> {
+const ON_WATCH = ["tap", "swipe", "shot", "record"];
+
+async function main([command, ...given]: string[]): Promise<number | void> {
+  const watch = ON_WATCH.includes(command ?? "") && given.includes("--watch");
+  if (["ax", "type"].includes(command ?? "") && given.includes("--watch")) {
+    throw new Error(
+      command === "ax"
+        ? "watchOS gives no accessibility tree. Look at `simlane shot --watch`, and tap by points."
+        : "simlane cannot type on the Watch.",
+    );
+  }
+  const args = watch ? given.filter((arg) => arg !== "--watch") : given;
   switch (command) {
     case "doctor":
       return doctor();
@@ -141,11 +157,11 @@ async function main([command, ...args]: string[]): Promise<number | void> {
       return serveSimOnLane("type", args);
     case "tap":
     case "swipe":
-      return touch([command, ...args]);
+      return touch([command, ...args], watch);
     case "shot":
-      return console.log(await shot(args[0]));
+      return console.log(await shot(args[0], watch));
     case "record":
-      return console.log(await record(positive(args[0], "seconds"), args[1]));
+      return console.log(await record(positive(args[0], "seconds"), args[1], watch));
     case "logs": {
       const { values } = parseArgs({
         args,

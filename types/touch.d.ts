@@ -67,4 +67,6 @@ export declare function screenChanges(diff: Diff, before: Snapshot): string[];
 /** One short line per element, without the status bar: the raw JSON costs an agent far more. */
 export declare function describeScreen({ screen, nodes }: Snapshot): string[];
 export declare function ax(json: boolean): Promise<void>;
-export declare function touch(argv: readonly string[]): Promise<number>;
+/** The size in points of a Watch screen, from a screenshot: a PNG's header holds its pixels. */
+export declare function watchScreen(png: Buffer): Snapshot["screen"];
+export declare function touch(argv: readonly string[], watch?: boolean): Promise<number>;

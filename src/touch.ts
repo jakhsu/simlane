@@ -3,7 +3,10 @@
  * a lost touch into commands that never sent one, so this checks the arguments and the result.
  */
 import { parseArgs } from "node:util";
+import { readFileSync } from "node:fs";
+import { shot } from "./capture.ts";
 import { bootedSimulator, currentLane } from "./lanes.ts";
+import { sleep } from "./process.ts";
 import { serveSim, serveSimJson } from "./serve-sim.ts";
 
 // The clock and battery live here; they change on their own.
@@ -133,8 +136,32 @@ export async function ax(json: boolean) {
   console.log(json ? JSON.stringify(snapshot) : describeScreen(snapshot).join("\n"));
 }
 
-export async function touch(argv: readonly string[]): Promise<number> {
+/** The size in points of a Watch screen, from a screenshot: a PNG's header holds its pixels. */
+export function watchScreen(png: Buffer): Snapshot["screen"] {
+  return { width: png.readUInt32BE(16) / 2, height: png.readUInt32BE(20) / 2 };
+}
+
+/** watchOS gives serve-sim no accessibility tree, so the result is a screenshot to look at. */
+async function touchWatch(action: Touch): Promise<number> {
+  if ("ref" in action) throw new UsageError("The Watch has no @eN refs. Tap by coordinates.");
+  const { udid } = bootedSimulator(await currentLane(), true);
+  const screen = watchScreen(readFileSync(await shot(undefined, true)));
+  const sent =
+    action.kind === "swipe"
+      ? serveSim(["gesture", JSON.stringify(swipeSteps(action, screen)), "-d", udid])
+      : serveSim(["tap", ...toRatio(action.x, action.y, screen).map(String), "-d", udid]);
+  if (!sent.ok) throw new Error(`serve-sim did not send the ${action.kind}.\n${sent.output}`);
+  await sleep(1500);
+  console.log(
+    `Sent on the ${screen.width}x${screen.height} point Watch screen. Whether it changed is ` +
+      `unknown; look at ${await shot(undefined, true)}`,
+  );
+  return 0;
+}
+
+export async function touch(argv: readonly string[], watch = false): Promise<number> {
   const action = parseTouch(argv);
+  if (watch) return touchWatch(action);
   const { udid } = bootedSimulator(await currentLane());
   // `serve-sim settle` diffs against this snapshot.
   const before = serveSimJson<Snapshot>(["ax", "--refs", "-d", udid]);

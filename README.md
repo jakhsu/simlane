@@ -30,6 +30,7 @@ worktree a lane, and makes a lane cheap:
   edit. The simulator keeps its app and data, so `simlane up` there brings it back in a minute
   or two. Tapping by hand in Simulator does not count.
 - **Apple Watch.** `simlane up --watch` pairs a Watch with the lane's iPhone and opens the Watch app.
+- **On your phone.** `simlane up --remote` shows the simulator live on your phone, and takes touch.
 - **Honest taps.** `tap` and `swipe` say whether the screen changed.
 
 ## Install
@@ -96,6 +97,28 @@ These keep a Mac clean. Each takes `--dry-run`:
   path, `clean` deletes every lane whose worktree is gone.
 - In Claude Code's `.claude/settings.json`, as a `SessionEnd` hook: `bun run simlane session-end`.
 
+## On your phone
+
+`simlane up --remote` prints a link that opens the lane's simulator on your phone, wherever you are:
+you see the app live, and tap and swipe it. It needs [Tailscale](https://tailscale.com) on the Mac
+and on the phone.
+
+- Only devices that your tailnet lets reach this Mac can open it, and only with the token in the
+  link. Nothing is on the public internet. Who has the link can use the simulator, so do not post it.
+- Treat the link as access to a part of this Mac, not only to the app. The simulator shares the Mac's
+  network, so its Safari can open your `localhost` servers, and an app in it runs as your user. Sign in
+  with test accounts only. When you lose a phone, remove it from the tailnet.
+- One token serves all lanes of this Mac, in `~/Library/Caches/simlane/remote-token`. For a new one,
+  delete that file and run `simlane up --remote` again in each shared lane.
+- `simlane status` prints the link again. `simlane down` ends it, and so does the automatic stop of an
+  idle lane; touching the simulator from the phone does not count as use.
+- With mains power, the Mac stays awake while a lane is shared. On battery, or with the lid closed and
+  no display, it can still sleep.
+- Turn on [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) in Tailscale. Browsers
+  decode H.264 only over HTTPS; without it the page uses about ten times the data. The first use
+  puts the Mac's Tailscale name, such as `my-mac.tail1234.ts.net`, in the public certificate log
+  for good. `SIMLANE_REMOTE_HTTPS=0` keeps to HTTP, which Tailscale still encrypts.
+
 ## Screens
 
 `simlane screens` saves one image of each screen in each language, with a sheet to look through
@@ -158,6 +181,7 @@ Nothing leaves the Mac.
 | `SIMLANE_MAX` | How many other simulators may be booted (default 3) |
 | `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long (default 4; 0 turns it off) |
 | `SIMLANE_HOST` | The address the app uses to reach Metro and the servers (default: the LAN address) |
+| `SIMLANE_REMOTE_HTTPS=0` | `up --remote` uses HTTP, so Tailscale requests no certificate |
 | `SIMLANE_BUILD_CACHE=0` | Build without the compilation cache |
 | `SIMLANE_HOME` | Where state, logs and caches live (default `~/Library/Caches/simlane`) |
 

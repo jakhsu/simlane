@@ -4,6 +4,7 @@ import { findConfig, loadProject } from "./config.ts";
 import { cleanDerivedData } from "./derived-data.ts";
 import { currentLane } from "./lanes.ts";
 import { isRunning, say, simctl, stopServer } from "./process.ts";
+import { unshare } from "./remote.ts";
 import { stopHelper } from "./serve-sim.ts";
 import {
   CACHE,
@@ -24,6 +25,8 @@ async function stopLane(own: Lane, state: State): Promise<boolean> {
   for (const [name, server] of Object.entries(state.servers)) {
     stopped = (await stopServer(name, server)) || stopped;
   }
+  stopped = (await unshare(state.remote)) || stopped;
+  stopped = (await unshare(state.watchRemote)) || stopped;
   if (state.serveSim && (await stopHelper(state.serveSim))) {
     say("Input", "serve-sim stopped");
     stopped = true;

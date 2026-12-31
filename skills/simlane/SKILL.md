@@ -22,6 +22,9 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
    the screen works.
 5. When the human wants to look, give them the "Watch it" address that `up` prints: a page that shows
    the simulator live and takes taps. `simlane status` prints it again. Keep the lane up meanwhile.
+   That address opens only on this Mac. When the human is on a phone or away from the Mac, run
+   `simlane up --remote` and give them the whole "On your phone" link, with its `#token=…`. Give it to
+   nobody else, and keep it out of commits, issues and pull requests.
 6. When the config has `screens` (`simlane screens --list`), capture the screens your change touches:
    `simlane screens --states <a,b> --output .screens/before` before you edit and the same with
    `.screens/after` after it. Look at each image. Once the pull request is open,

@@ -5,6 +5,13 @@ export type ServerState = {
     group: number;
     key: string;
 };
+/** `group` runs `tailscale serve`, which shows `target`, a serve-sim on loopback, at `url`. */
+export type RemoteState = {
+    group: number;
+    port: number;
+    target: string;
+    url: string;
+};
 export type State = {
     checkout: string;
     host?: string;
@@ -16,6 +23,10 @@ export type State = {
     serveSim?: string;
     /** The same for the Watch. */
     watchServeSim?: string;
+    /** The simulator's page on the tailnet. It stays here after a stop, to use the same port again. */
+    remote?: RemoteState;
+    /** The same for the Watch. */
+    watchRemote?: RemoteState;
 };
 export type Lane = {
     id: string;

@@ -24,9 +24,11 @@ Set up
   init [app folder]           write simlane.config.ts from the Expo config
 
 This checkout's lane
-  up [--narrow] [--watch] [--device <UDID or name>] [--metro-port <port>] [--port <server>=<port>]
+  up [--narrow] [--watch] [--remote] [--device <UDID or name>] [--metro-port <port>] [--port <server>=<port>]
                               start what is missing and open the app; safe to run again.
-                              --watch also pairs an Apple Watch and opens its app
+                              --watch also pairs an Apple Watch and opens its app.
+                              --remote also shows the simulator to your phone, live and with
+                              touch, over Tailscale, until \`down\`
   down                        stop its servers, serve-sim and simulator
   ax [--json]                 what is on screen, with @eN refs and points to tap
   tap <x> <y> | tap @eN       tap, then say whether the screen changed
@@ -87,6 +89,7 @@ async function runUp(args: string[]) {
     options: {
       narrow: { type: "boolean", default: false },
       watch: { type: "boolean", default: false },
+      remote: { type: "boolean", default: false },
       device: { type: "string" },
       "metro-port": { type: "string" },
       port: { type: "string", multiple: true },
@@ -107,6 +110,7 @@ async function runUp(args: string[]) {
   await up({
     narrow: typed.narrow === true,
     watch: typed.watch === true,
+    remote: typed.remote === true,
     device: typed.device as string | undefined,
     metroPort: typed["metro-port"]
       ? port(typed["metro-port"] as string, "--metro-port")

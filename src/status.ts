@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { allLanes } from "./down.ts";
 import { attempt, isRunning } from "./process.ts";
+import { isShared, remoteLink } from "./remote.ts";
 import { watchPages } from "./serve-sim.ts";
 import { hoursSince, lastUsed } from "./session.ts";
 import { listSimulators } from "./simulators.ts";
@@ -31,6 +32,7 @@ export function status() {
           .map(([server, info]) => `${server} :${info!.port}`)
       : [];
     const used = own && lastUsed(own.lane.directory);
+    const remote = own ? own.state.remote : watchOf?.state.watchRemote;
     const running = state === "Booted" || servers.length > 0;
     const notes = [
       state === "Shutdown" && lastUsedAt
@@ -40,6 +42,7 @@ export function status() {
       running && used && `idle for ${hoursSince(used).toFixed(1)} hours`,
       ...servers,
       pages.has(udid) && `watch it: ${pages.get(udid)}`,
+      isShared(remote) && `on your phone: ${remoteLink(remote)}`,
       (own ?? watchOf)?.state.checkout ?? "not a lane",
       own && !existsSync(own.state.checkout) && "checkout is gone; `simlane clean` deletes it",
     ].filter(Boolean);

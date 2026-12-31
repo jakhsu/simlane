@@ -142,7 +142,7 @@ simlane screens --pr                       # both, side by side in the pull requ
 lists captures every state, so a missing entry costs time, never a missed screen. Add `--layout` to
 both captures and `--compare` also prints what moved or changed size. `--pr` needs `gh`. It pushes
 the images to `refs/pr-screens/<branch>`, which a normal clone never downloads; anyone who can read
-the repository can see them.
+the repository can see them. A pre-push hook of your own must let that ref through.
 
 ## Measure
 

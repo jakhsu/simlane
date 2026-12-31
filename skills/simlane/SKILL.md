@@ -22,7 +22,11 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
    the screen works.
 5. When the human wants to look, give them the "Watch it" address that `up` prints: a page that shows
    the simulator live and takes taps. `simlane status` prints it again. Keep the lane up meanwhile.
-6. `simlane down` when you finish. An idle lane holds several gigabytes.
+6. When the config has `screens` (`simlane screens --list`), capture the screens your change touches:
+   `simlane screens --states <a,b> --output .screens/before` before you edit and the same with
+   `.screens/after` after it. Look at each image. Once the pull request is open,
+   `simlane screens --pr` puts them in it, side by side.
+7. `simlane down` when you finish. An idle lane holds several gigabytes.
 
 When a command says that your simulator is not booted, run `simlane up` again. Another checkout's
 `up` stops a lane that nobody used for 4 hours. The app and its data are still there.

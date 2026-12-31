@@ -166,3 +166,10 @@ export async function startServer(options: {
   }
   return group;
 }
+
+export function defaultBranch(repo: string): string {
+  const head = attempt(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], {
+    cwd: repo,
+  });
+  return head.ok ? head.stdout.trim().replace(/^origin\//, "") : "main";
+}

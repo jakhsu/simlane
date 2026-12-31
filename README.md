@@ -8,6 +8,7 @@ simlane up       # this worktree's own simulator, with the app open on its own M
 simlane ax       # what is on screen
 simlane tap @e4  # tap it, and say whether the screen changed
 simlane shot     # screenshot
+simlane screens  # an image of every screen in every language
 simlane down     # stop all of it
 ```
 
@@ -36,7 +37,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.7.0
+bun add -d github:jakhsu/simlane#v0.8.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -94,6 +95,54 @@ These keep a Mac clean. Each takes `--dry-run`:
 - In a script of your own that removes a worktree: `simlane clean --worktree <path>`. Without a
   path, `clean` deletes every lane whose worktree is gone.
 - In Claude Code's `.claude/settings.json`, as a `SessionEnd` hook: `bun run simlane session-end`.
+
+## Screens
+
+`simlane screens` saves one image of each screen in each language, with a sheet to look through
+them. Your config names the screens and says how to open one:
+
+```ts
+screens: {
+  states: {
+    home: { description: "First tab", sources: ["src/app/index.tsx"] },
+    settings: { description: "Settings tab", sources: ["src/app/settings.tsx"] },
+  },
+  languages: { en: "English", ja: "日本語" },
+  drawnIn: "apps/mobile",
+  async open(app, { state, language, fresh }) {
+    if (fresh) {
+      app.editAsyncStorage((manifest) => withLanguage(manifest, language));
+      await app.open();
+    }
+    app.simctl("openurl", app.udid, `myapp:///${state}`);
+    await app.waitFor(
+      async () => app.elements().some(({ label }) => label === titles[language][state]) || undefined,
+      30_000,
+      () => `${state} did not open`,
+    );
+  },
+},
+```
+
+Wait for text that only that screen shows, in the wanted language: a link that returns has not
+opened anything yet. `screens` can be a function that imports your app's own translations, so other
+commands stay fast.
+
+simlane takes the image once the screen stands still, and never keeps one that React Native's
+"Refreshing..." banner or error screen covers: it restarts the app and tries again.
+
+```sh
+simlane screens --output .screens/before   # before you edit; put .screens/ in .gitignore
+simlane screens --changed --output .screens/after  # only what your changes can reach
+simlane screens --compare .screens/before .screens/after
+simlane screens --pr                       # both, side by side in the pull request
+```
+
+`--changed` matches changed files with each state's `sources`. A file in `drawnIn` that no state
+lists captures every state, so a missing entry costs time, never a missed screen. Add `--layout` to
+both captures and `--compare` also prints what moved or changed size. `--pr` needs `gh`. It pushes
+the images to `refs/pr-screens/<branch>`, which a normal clone never downloads; anyone who can read
+the repository can see them.
 
 ## Measure
 

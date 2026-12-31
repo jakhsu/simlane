@@ -9,6 +9,7 @@ import { clean, cleanIdle, down, stopIdleLanes } from "./down.ts";
 import { init } from "./init.ts";
 import { bootedSimulator, currentLane } from "./lanes.ts";
 import { logs } from "./logs.ts";
+import { screens } from "./screens.ts";
 import { serveSim } from "./serve-sim.ts";
 import { sessionEnd } from "./session-end.ts";
 import { status } from "./status.ts";
@@ -35,6 +36,10 @@ This checkout's lane
   record <seconds> [file]     save a video and print its path
   tap, swipe, shot, record --watch
                               the same on the Apple Watch, which has no ax: tap by points
+  screens [--states <a,b>] [--languages <a,b>] [--changed] [--output <dir>]
+                              save an image of each screen the config names, in each
+                              language; compare two runs, or show them in the pull
+                              request. See \`screens --help\`
   logs [--grep <text>] [--seconds <n>]
                               the app's console output, until Ctrl-C
 
@@ -93,7 +98,9 @@ async function runUp(args: string[]) {
   const ports = ((typed.port as string[] | undefined) ?? []).map((entry) => {
     const [name = "", value = ""] = entry.split("=");
     if (!names.includes(name)) {
-      throw new Error(`--port takes <server>=<port>. The servers are: ${names.join(", ") || "none"}.`);
+      throw new Error(
+        `--port takes <server>=<port>. The servers are: ${names.join(", ") || "none"}.`,
+      );
     }
     return [name, port(value, "--port")] as const;
   });
@@ -101,7 +108,9 @@ async function runUp(args: string[]) {
     narrow: typed.narrow === true,
     watch: typed.watch === true,
     device: typed.device as string | undefined,
-    metroPort: typed["metro-port"] ? port(typed["metro-port"] as string, "--metro-port") : undefined,
+    metroPort: typed["metro-port"]
+      ? port(typed["metro-port"] as string, "--metro-port")
+      : undefined,
     ports: new Map(ports),
     flags: Object.fromEntries(Object.keys(own).map((name) => [name, typed[name] === true])),
   });
@@ -167,6 +176,8 @@ async function main([command, ...given]: string[]): Promise<number | void> {
       return console.log(await shot(args[0], watch));
     case "record":
       return console.log(await record(positive(args[0], "seconds"), args[1], watch));
+    case "screens":
+      return screens(args);
     case "logs": {
       const { values } = parseArgs({
         args,

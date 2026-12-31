@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { clean, cleanIdle } from "./down.ts";
-import { attempt } from "./process.ts";
+import { attempt, defaultBranch } from "./process.ts";
 
 export type Worktree = { path: string; branch?: string; locked?: boolean };
 export type PullState = "OPEN" | "MERGED" | "CLOSED";
@@ -306,8 +306,7 @@ export async function cleanMerged(options: { only: string[]; dryRun: boolean; fo
   if (!listed.ok) throw new Error(`Cannot list pull requests.\n${listed.output}`);
   const pulls = JSON.parse(listed.out) as Pull[];
 
-  const remoteHead = run("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], repo);
-  const main = remoteHead.ok ? remoteHead.out.replace(/^origin\//, "") : "main";
+  const main = defaultBranch(repo);
   const mainRef = `refs/remotes/origin/${main}`;
   const git: Git = (args) => run("git", args, repo);
 

@@ -1,3 +1,5 @@
+import type { ScreensConfig } from "./screens.ts";
+import type { AxNode } from "./touch.ts";
 export type Env = Record<string, string | undefined>;
 export type FlagValues = Readonly<Record<string, boolean>>;
 /** A server the app needs, such as an API. It gets its own port in every checkout. */
@@ -50,6 +52,8 @@ export type AppContext = PrepareContext & {
     /** Launches the app unless it is already open on this checkout's Metro, and waits for it. */
     open: () => Promise<void>;
     stopApp: () => void;
+    /** What is on screen now. Empty when the accessibility tree is, as after an input repair. */
+    elements: () => readonly AxNode[];
     isConnected: () => Promise<boolean>;
     /** Stops the app, then rewrites its AsyncStorage manifest. */
     editAsyncStorage: (edit: (manifest: string) => string) => void;
@@ -122,6 +126,11 @@ export type Config = {
         /** simslim categories to leave on, or false to boot with every daemon. */
         slimExcept?: readonly string[] | false;
     };
+    /**
+     * The screens `simlane screens` captures. A function loads them only for that command, so they
+     * can import the app's own code.
+     */
+    screens?: ScreensConfig | (() => ScreensConfig | Promise<ScreensConfig>);
     /** App-specific switches for `simlane up`, such as `--onboarding`. */
     flags?: Readonly<Record<string, string>>;
     /** Runs before the servers start, for example database migrations. */

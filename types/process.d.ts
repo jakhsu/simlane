@@ -48,3 +48,4 @@ export declare function startServer(options: {
     ready: RegExp;
     timeoutMs: number;
 }): Promise<number>;
+export declare function defaultBranch(repo: string): string;

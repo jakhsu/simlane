@@ -1,25 +1,21 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { appContext, NativeCodeMismatch } from "./app.ts";
 import { buildApp, installApp, installWatchApp } from "./builds.ts";
-import { DEFAULTS, type AppContext, type FlagValues, type RunningServer } from "./config.ts";
+import { DEFAULTS, type FlagValues, type RunningServer } from "./config.ts";
 import { restoreInput } from "./device-hub.ts";
 import { stopIdleLanes } from "./down.ts";
-import { currentLane, debuggerTargets, type Current } from "./lanes.ts";
+import { currentLane } from "./lanes.ts";
 import { devHost } from "./network.ts";
 import {
   firstFreePort,
   isRunning,
   listeningProcess,
-  logSince,
-  logSize,
   run,
   say,
   simctl,
   startServer,
   stopServer,
-  tail,
-  trySimctl,
-  waitFor,
 } from "./process.ts";
 import { serveSim, startHelper } from "./serve-sim.ts";
 import { idleHours, lane, markUsed, recordEvent, writeState, type ServerState } from "./session.ts";
@@ -54,8 +50,6 @@ export class StepError extends Error {
     super(message);
   }
 }
-
-class NativeCodeMismatch extends Error {}
 
 type StepTimes = Record<string, number>;
 
@@ -114,8 +108,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
     host,
     flags: options.flags,
     say: (message: string) => say("App", message),
-    run: (argv: readonly string[], runOptions = {}) =>
-      run(argv, { cwd: checkout, ...runOptions }),
+    run: (argv: readonly string[], runOptions = {}) => run(argv, { cwd: checkout, ...runOptions }),
   };
   if (config.prepare) {
     await step("Prepare", () =>
@@ -311,89 +304,4 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
     ].join("\n"),
   );
   return { udid, steps };
-}
-
-function appContext(options: {
-  current: Current;
-  udid: string;
-  simulatorName: string;
-  checkout: string;
-  host: string;
-  flags: FlagValues;
-  say: AppContext["say"];
-  run: AppContext["run"];
-  metroPort: number;
-  metroUrl: string;
-  metroLog: string;
-  servers: AppContext["servers"];
-  relaunch: boolean;
-  memory: Record<string, string>;
-}): AppContext {
-  const { current, simulatorName, metroPort, ...shared } = options;
-  const { udid, metroUrl, metroLog } = shared;
-  const { bundleId } = current.project.config.app;
-  let launchedAt = logSize(metroLog);
-  const stopApp = () => void trySimctl("terminate", udid, bundleId);
-  const app: AppContext = {
-    ...shared,
-    bundleId,
-    simctl,
-    stopApp,
-    logSize,
-    logSince,
-    launch() {
-      launchedAt = logSize(metroLog);
-      simctl("launch", "--terminate-running-process", udid, bundleId, "--initialUrl", metroUrl);
-    },
-    async isConnected() {
-      try {
-        const targets = await debuggerTargets(metroPort);
-        return targets.some(
-          ({ appId, deviceName }) => appId === bundleId && deviceName === simulatorName,
-        );
-      } catch {
-        return false;
-      }
-    },
-    editAsyncStorage(edit) {
-      // The app caches the manifest while it runs, and would write the old content back.
-      stopApp();
-      const container = trySimctl("get_app_container", udid, bundleId, "data");
-      if (!container.ok) return;
-      const directory = join(
-        container.stdout.trim(),
-        "Library/Application Support",
-        bundleId,
-        "RCTAsyncLocalStorage_V1",
-      );
-      const file = join(directory, "manifest.json");
-      mkdirSync(directory, { recursive: true });
-      writeFileSync(file, edit(existsSync(file) ? readFileSync(file, "utf8") : ""));
-    },
-    waitFor: (check, timeoutMs, message) =>
-      waitFor(
-        () => {
-          if (logSince(metroLog, launchedAt).includes("Cannot find native module")) {
-            throw new NativeCodeMismatch();
-          }
-          return check();
-        },
-        timeoutMs,
-        message,
-      ),
-    async open() {
-      if (!app.relaunch && (await app.isConnected())) {
-        app.say("already running on this checkout's Metro");
-        return;
-      }
-      app.launch();
-      await app.waitFor(
-        async () => ((await app.isConnected()) ? true : undefined),
-        240_000,
-        () => `The app did not reach Metro within 4 minutes. ${metroLog}\n${tail(metroLog)}`,
-      );
-      app.say("open on this checkout's Metro");
-    },
-  };
-  return app;
 }

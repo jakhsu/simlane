@@ -105,6 +105,9 @@ and on the phone.
 
 - Only devices that your tailnet lets reach this Mac can open it, and only with the token in the
   link. Nothing is on the public internet. Who has the link can use the simulator, so do not post it.
+- Treat the link as access to a part of this Mac, not only to the app. The simulator shares the Mac's
+  network, so its Safari can open your `localhost` servers, and an app in it runs as your user. Sign in
+  with test accounts only. When you lose a phone, remove it from the tailnet.
 - One token serves all lanes of this Mac, in `~/Library/Caches/simlane/remote-token`. For a new one,
   delete that file and run `simlane up --remote` again in each shared lane.
 - `simlane status` prints the link again. `simlane down` ends it, and so does the automatic stop of an

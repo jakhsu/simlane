@@ -92,7 +92,7 @@ export async function share(options: {
   tailnet: Tailnet;
   simulator: { udid: string; name: string };
   reserved: ReadonlySet<number>;
-  /** Without a connected device. 0 is for ever. */
+  /** After this long without use, the lane stops. 0 is never. */
   hours: number;
   /** The lane's, where a connected device counts as use. */
   directory: string;

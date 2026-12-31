@@ -30,8 +30,8 @@ This checkout's lane
                               minutes, or waits up to 10 minutes for a place.
                               --watch also pairs an Apple Watch and opens its app.
                               --remote also shows the simulator to your phone, live and with
-                              touch, over Tailscale, until \`down\` or 2 hours without a
-                              connected phone (SIMLANE_REMOTE_IDLE_HOURS)
+                              touch, over Tailscale, until \`down\`; the lane also stops
+                              itself after 4 hours without use (SIMLANE_IDLE_HOURS)
   down                        stop its servers, serve-sim and simulator
   ax [--json]                 what is on screen, with @eN refs and points to tap
   tap <x> <y> | tap @eN       tap, then say whether the screen changed

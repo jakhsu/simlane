@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isShared, parseTailnet, remotePort, remoteToken } from "../src/remote.ts";
 import { sleep, waitFor } from "../src/process.ts";
 import { acceptsToken } from "../src/serve-sim.ts";
+import { lane, markUsed, writeState } from "../src/session.ts";
 
 describe("the tailnet", () => {
   const status = (extra: object) =>
@@ -83,49 +84,78 @@ describe("a shared simulator", () => {
       fetch: () => new Response(new ReadableStream({ start: (stream) => stream.enqueue("live") })),
     });
     const helper = Bun.spawn(["sleep", "60"]);
-    const lane = join(directory, "lane");
+    const target = `http://127.0.0.1:${page.port}`;
+    const hours = idleMs / 3_600_000;
+
+    // A lane of its own SIMLANE_HOME, with a running server, which `down --idle` must find.
+    const own = lane("app", directory, directory);
+    markUsed(own.directory);
+    const metro = Bun.spawn(
+      [
+        ...[process.execPath, "-e"],
+        'console.log(Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() }).port)',
+      ],
+      { stdout: "pipe", detached: true },
+    );
+    const metroPort = Number(
+      new TextDecoder().decode((await metro.stdout.getReader().read()).value),
+    );
+    // In the lane's folder, as `up` does it: a new line in a server's log there counts as use.
+    const log = join(own.directory, "remote.log");
     const shared = Bun.spawn(
       [
         ...[process.execPath, join(import.meta.dir, "../src/remote-serve.ts")],
-        ...[cli, "https", "20000", `http://127.0.0.1:${page.port}`, String(helper.pid)],
-        ...[String(idleMs / 3_600_000), lane],
+        ...[cli, "https", "20000", target, String(helper.pid), String(hours), own.directory],
       ],
-      { stdout: "pipe" },
+      { stdout: Bun.file(log), detached: true, env: { ...process.env, SIMLANE_HOME: directory } },
     );
-    const output = shared.stdout.getReader();
-    const read = async () => new TextDecoder().decode((await output.read()).value);
-    const first = await read();
-    expect(first).toStartWith("--https=20000 http://127.0.0.1:");
+    const remote = { group: shared.pid, port: 20000, target, helper: helper.pid, url: "", hours };
+    writeState(own.directory, {
+      ...{ checkout: directory, servers: {}, memory: {}, remote },
+      metro: { port: metroPort, group: metro.pid, key: "" },
+    });
+    const logged = (text: RegExp) =>
+      waitFor(
+        () => text.exec(readFileSync(log, "utf8")) ?? undefined,
+        10_000,
+        () => `no ${text} in:\n${readFileSync(log, "utf8")}`,
+      );
+    const [, relay] = await logged(/^--https=20000 (http:\/\/127\.0\.0\.1:\d+)\n/);
     const device = new AbortController();
-    const response = await fetch(first.trim().split(" ")[1]!, { signal: device.signal });
+    const response = await fetch(relay!, { signal: device.signal });
     const body = response.body!.getReader();
     expect(new TextDecoder().decode((await body.read()).value)).toBe("live");
+    const ended = (process: Bun.Subprocess) =>
+      waitFor(
+        () => (process.exitCode !== null || process.signalCode !== null) || undefined,
+        10_000,
+        () => "still running",
+      );
     return {
-      ...{ body, device, helper, lane, read, shared },
-      ended: () => waitFor(() => shared.exitCode ?? undefined, 5000, () => "still shared"),
+      ...{ body, device, ended, helper, logged, metro, shared },
       async [Symbol.asyncDispose]() {
-        shared.kill();
-        helper.kill();
+        for (const process of [shared, metro, helper]) process.kill();
         await page.stop(true);
       },
     };
   }
 
-  test("is shared until no device was connected for a while", async () => {
-    await using stub = await shareStub(1000);
-    await sleep(2000);
+  test("stops its whole lane once nobody uses it, not while a device is connected", async () => {
+    await using stub = await shareStub(2000);
+    await sleep(4000);
     expect(stub.shared.exitCode).toBeNull();
-    expect(existsSync(join(stub.lane, "used"))).toBe(true);
+    expect(stub.metro.exitCode).toBeNull();
     stub.device.abort();
-    await stub.ended();
-    expect(await stub.read()).toContain("no device was connected");
-  }, 15_000);
+    await stub.logged(/nobody used it/);
+    await stub.ended(stub.metro);
+    await stub.ended(stub.shared);
+  }, 30_000);
 
   test("is shared no more once it shuts down, also with a device connected", async () => {
     await using stub = await shareStub(0);
     stub.helper.kill();
-    await stub.ended();
-    expect(await stub.read()).toContain("no longer running");
+    await stub.ended(stub.shared);
+    await stub.logged(/no longer running/);
     const rest = await stub.body.read().catch(() => ({ done: true }));
     expect(rest.done).toBe(true);
   }, 15_000);

@@ -1,13 +1,14 @@
 /**
- * Runs `tailscale serve` for one simulator until that simulator shuts down, or no device was
- * connected for some hours. A process of its own, because the agent that shared the simulator can
- * be gone by then.
+ * Runs `tailscale serve` for one simulator until that simulator shuts down. It also stops the lane
+ * once nobody used it for some hours, because no other `simlane up` may come to do that. A process
+ * of its own, because the agent that shared the simulator can be gone by then.
  *
  * `bun remote-serve.ts <tailscale> <http|https> <port> <target> <helper> <hours> <lane directory>`
  */
 import { spawn } from "node:child_process";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
-import { markUsed } from "./session.ts";
+import { join } from "node:path";
+import { hoursSince, lastUsed, markUsed } from "./session.ts";
 
 const [cli, scheme, port, target, helper, hours, directory] = process.argv.slice(2) as [
   ...[string, string, string, string, string, string, string],
@@ -16,7 +17,6 @@ const { hostname, port: targetPort } = new URL(target);
 const idleMs = Number(hours) * 60 * 60 * 1000;
 
 const devices = new Set<Socket>();
-let lastConnected = Date.now();
 
 // Tailscale does not say who is connected, so its connections to serve-sim pass through here. They
 // carry its forwarding headers, by which serve-sim knows to ask for the token.
@@ -29,10 +29,7 @@ const relay = createServer((device) => {
     from.on("close", () => to.destroy());
     from.pipe(to);
   }
-  device.on("close", () => {
-    devices.delete(device);
-    lastConnected = Date.now();
-  });
+  device.on("close", () => devices.delete(device));
 });
 
 relay.listen(0, "127.0.0.1", () => {
@@ -48,15 +45,22 @@ relay.listen(0, "127.0.0.1", () => {
   });
   serve.once("exit", (code) => process.exit(code ?? 1));
 
+  let stopping = false;
   const check = () => {
-    if (devices.size > 0) {
-      lastConnected = Date.now();
-      // Else another lane's `up` could stop this one while somebody uses it on a phone.
-      markUsed(directory);
-    } else if (idleMs > 0 && Date.now() - lastConnected >= idleMs) {
-      console.log(`Stopped: no device was connected for ${hours} hours.`);
-      serve.kill("SIGTERM");
-    }
+    // A connected device is use, like a command on the lane.
+    if (devices.size > 0) return markUsed(directory);
+    const used = lastUsed(directory);
+    if (stopping || idleMs === 0 || !used || hoursSince(used) < Number(hours)) return;
+    stopping = true;
+    console.log(`Stopping the lane: nobody used it for ${hours} hours.`);
+    // Detached, because it ends this process too.
+    spawn(process.execPath, [join(import.meta.dir, "cli.ts"), "down", "--idle", hours], {
+      cwd: "/",
+      detached: true,
+      stdio: ["ignore", "inherit", "inherit"],
+    }).once("exit", () => {
+      stopping = false;
+    });
   };
   setInterval(check, idleMs > 0 ? Math.min(60_000, idleMs / 4) : 60_000);
 

@@ -26,7 +26,6 @@ import {
   lane,
   markUsed,
   recordEvent,
-  remoteIdleHours,
   writeState,
   type ServerState,
 } from "./session.ts";
@@ -97,7 +96,6 @@ async function start(
   const network =
     options.remote || isShared(state.remote) || isShared(state.watchRemote) ? tailnet() : undefined;
   const token = network && remoteToken();
-  const remoteHours = remoteIdleHours(process.env.SIMLANE_REMOTE_IDLE_HOURS);
   const host = devHost();
   const steps: StepTimes = {};
   const step = async <T>(name: string, work: () => T | Promise<T>): Promise<T> => {
@@ -350,7 +348,7 @@ async function start(
             .flatMap(({ state: other }) => [other.remote, other.watchRemote])
             .flatMap((other) => (other ? [other.port] : [])),
         ),
-        hours: remoteHours,
+        hours,
         directory,
         known: state[key],
         log: join(directory, `${key}.log`),
@@ -398,8 +396,8 @@ async function start(
       ...(remote ? [`On your phone: ${remoteLink(remote)}`] : []),
       ...(watch ? [`Apple Watch: ${watch.udid}  (${watch.url})`] : []),
       ...(watchRemote ? [`Apple Watch, on your phone: ${remoteLink(watchRemote)}`] : []),
-      ...(remote && remoteHours > 0
-        ? [`The phone link stops after ${remoteHours} hours without a phone. Again: simlane up --remote`]
+      ...(remote && hours > 0
+        ? [`The lane and its link stop after ${hours} hours without use. Again: simlane up --remote`]
         : []),
       `Took: ${Object.entries(steps)
         .filter(([, ms]) => ms >= 1000)

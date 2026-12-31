@@ -128,8 +128,9 @@ describe("a shared simulator", () => {
     const ended = (process: Bun.Subprocess) =>
       waitFor(
         () => (process.exitCode !== null || process.signalCode !== null) || undefined,
-        10_000,
-        () => "still running",
+        // The first `simctl` of a CI machine is slow.
+        60_000,
+        () => `still running:\n${readFileSync(log, "utf8")}`,
       );
     return {
       ...{ body, device, ended, helper, logged, metro, shared },
@@ -149,7 +150,7 @@ describe("a shared simulator", () => {
     await stub.logged(/nobody used it/);
     await stub.ended(stub.metro);
     await stub.ended(stub.shared);
-  }, 30_000);
+  }, 90_000);
 
   test("is shared no more once it shuts down, also with a device connected", async () => {
     await using stub = await shareStub(0);

@@ -20,7 +20,9 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
    `simlane type "<text>"`.
 4. `simlane shot` or `simlane record 8` prints a file path. Look at the image before you say that
    the screen works.
-5. `simlane down` when you finish. An idle lane holds several gigabytes.
+5. When the human wants to look, give them the "Watch it" address that `up` prints: a page that shows
+   the simulator live and takes taps. `simlane status` prints it again. Keep the lane up meanwhile.
+6. `simlane down` when you finish. An idle lane holds several gigabytes.
 
 When a command says that your simulator is not booted, run `simlane up` again. Another checkout's
 `up` stops a lane that nobody used for 4 hours. The app and its data are still there.
@@ -30,6 +32,12 @@ and `record` with `--watch`. It has no `ax`: tap by points, half of the screensh
 at the screenshot that `tap` prints.
 
 `simlane help` lists every command, and the flags this project adds to `up`.
+
+## When a task ends
+
+After the pull request merges, `simlane clean --merged` in the main checkout removes the worktree,
+its lane and its branch; many repos run it after `git pull`. When you give a task up, close its pull
+request and run `simlane clean --merged <branch>` there. It never removes unsaved work.
 
 ## Rules
 

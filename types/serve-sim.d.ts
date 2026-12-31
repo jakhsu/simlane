@@ -19,6 +19,8 @@ export type Helper = {
  */
 export declare function helperFromList(json: string, udid: string): Helper | undefined;
 export declare function findHelper(udid: string): Helper | undefined;
+/** The page that shows each simulator live, in a browser on this Mac. */
+export declare function watchPages(udids: readonly string[]): ReadonlyMap<string, string>;
 export declare function stopHelper(udid: string): Promise<boolean>;
 /** After an input repair the old helper keeps the lost connection, so it starts again. */
 export declare function startHelper(udid: string, restart: boolean): Promise<string>;

@@ -55,7 +55,7 @@ function size(path: string) {
 }
 
 /** Deletes or, with `dryRun`, lists the orphaned folders. Does nothing off macOS. */
-export function cleanDerivedData(options: { worktree?: string; dryRun?: boolean } = {}) {
+export function cleanDerivedData(options: { worktree?: string; dryRun?: boolean; quiet?: boolean } = {}) {
   if (process.platform !== "darwin") return;
   const within = options.worktree === undefined ? undefined : resolve(options.worktree);
   const remove = planRemoval(readFolders(DERIVED_DATA), existsSync, within);
@@ -73,5 +73,5 @@ export function cleanDerivedData(options: { worktree?: string; dryRun?: boolean 
       console.log(`Kept ${path}: ${error}`);
     }
   }
-  if (remove.length === 0) console.log("No orphaned DerivedData folders.");
+  if (remove.length === 0 && !options.quiet) console.log("No orphaned DerivedData folders.");
 }

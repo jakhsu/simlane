@@ -12,6 +12,7 @@ import { logs } from "./logs.ts";
 import { serveSim } from "./serve-sim.ts";
 import { sessionEnd } from "./session-end.ts";
 import { status } from "./status.ts";
+import { cleanMerged } from "./worktrees.ts";
 import { ax, touch } from "./touch.ts";
 import { StepError, up } from "./up.ts";
 
@@ -38,7 +39,8 @@ This checkout's lane
                               the app's console output, until Ctrl-C
 
 Every lane on this Mac
-  status                      lanes and booted simulators, with memory and idle time
+  status                      lanes and booted simulators: memory, idle time, and the
+                              page that shows each one live
   down --idle <hours> [--dry-run]
                               stop the lanes nobody used for that long; \`up\` does this
                               for other lanes after 4 hours (SIMLANE_IDLE_HOURS)
@@ -48,6 +50,9 @@ Every lane on this Mac
   clean --idle <days> [--dry-run]
                               delete this project's shut-down simulators that nobody booted
                               for that long; the worktrees stay
+  clean --merged [<branch>...] [--force] [--dry-run]
+                              after a pull: remove the worktree, lane and branch of every
+                              finished pull request, then \`--idle 7\`; keeps unsaved work
 
   bench [--reps 3] [--label <text>]
                               time this lane and compare with the last run
@@ -173,14 +178,27 @@ async function main([command, ...given]: string[]): Promise<number | void> {
     case "status":
       return status();
     case "clean": {
-      const { values } = parseArgs({
+      const { values, positionals } = parseArgs({
         args,
+        allowPositionals: true,
         options: {
           worktree: { type: "string" },
           idle: { type: "string" },
+          merged: { type: "boolean", default: false },
+          force: { type: "boolean", default: false },
           "dry-run": { type: "boolean", default: false },
         },
       });
+      if (values.merged) {
+        if (values.worktree || values.idle) {
+          throw new Error("Use --merged without --worktree or --idle.");
+        }
+        const { force, "dry-run": dryRun } = values;
+        return cleanMerged({ only: positionals, force, dryRun });
+      }
+      if (positionals.length > 0 || values.force) {
+        throw new Error("Only `clean --merged` takes branch names and --force.");
+      }
       if (values.idle !== undefined) {
         if (values.worktree) throw new Error("Use --idle or --worktree, not both.");
         return cleanIdle({ days: positive(values.idle, "--idle"), dryRun: values["dry-run"] });

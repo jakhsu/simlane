@@ -38,10 +38,26 @@ export function helperFromList(json: string, udid: string): Helper | undefined {
   return entry?.url && entry.pid ? { url: entry.url, pid: entry.pid } : undefined;
 }
 
-export function findHelper(udid: string): Helper | undefined {
+function listHelpers(): string {
   const { ok, stdout, output } = serveSim(["--list", "-q"]);
   if (!ok) throw new Error(`\`serve-sim --list\` failed.\n${output}`);
-  return helperFromList(stdout, udid);
+  return stdout;
+}
+
+export function findHelper(udid: string): Helper | undefined {
+  return helperFromList(listHelpers(), udid);
+}
+
+/** The page that shows each simulator live, in a browser on this Mac. */
+export function watchPages(udids: readonly string[]): ReadonlyMap<string, string> {
+  if (udids.length === 0) return new Map();
+  const list = listHelpers();
+  return new Map(
+    udids.flatMap((udid) => {
+      const helper = helperFromList(list, udid);
+      return helper ? [[udid, helper.url] as const] : [];
+    }),
+  );
 }
 
 export async function stopHelper(udid: string): Promise<boolean> {

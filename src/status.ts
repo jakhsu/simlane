@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { allLanes } from "./down.ts";
 import { attempt, isRunning } from "./process.ts";
+import { watchPages } from "./serve-sim.ts";
 import { hoursSince, lastUsed } from "./session.ts";
 import { listSimulators } from "./simulators.ts";
 
@@ -16,6 +17,9 @@ export function status() {
   const lanes = new Map(allLanes().map((entry) => [entry.lane.simulator, entry]));
   const watches = new Map(allLanes().map((entry) => [entry.lane.watch, entry]));
   const simulators = listSimulators();
+  const pages = watchPages(
+    simulators.filter(({ state }) => state === "Booted").map(({ udid }) => udid),
+  );
   for (const { name, udid, state, lastUsedAt } of simulators) {
     const own = lanes.get(name);
     if (state !== "Booted" && !own) continue;
@@ -35,6 +39,7 @@ export function status() {
       memory && `${memory.gigabytes.toFixed(1)} GB in ${memory.processes} processes`,
       running && used && `idle for ${hoursSince(used).toFixed(1)} hours`,
       ...servers,
+      pages.has(udid) && `watch it: ${pages.get(udid)}`,
       (own ?? watchOf)?.state.checkout ?? "not a lane",
       own && !existsSync(own.state.checkout) && "checkout is gone; `simlane clean` deletes it",
     ].filter(Boolean);

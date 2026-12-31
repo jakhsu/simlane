@@ -36,7 +36,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.6.0
+bun add -d github:jakhsu/simlane#v0.7.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -81,14 +81,18 @@ A change there makes `up --watch` build again; a plain `up` does not.
 [src/config.ts](src/config.ts) describes every field. [src/index.ts](src/index.ts) lists what your own
 scripts can import, such as this checkout's simulator, its Metro and the app's debugger.
 
-Three hooks keep a Mac clean:
+These keep a Mac clean. Each takes `--dry-run`:
 
-- In the script that removes a merged worktree: `simlane clean --worktree <path>`. Without a path,
-  it deletes every lane whose worktree is gone. Both also delete the Xcode DerivedData
-  of workspaces that no longer exist; `--dry-run` lists it first.
-- After a pull, or once a day: `simlane clean --idle 7` deletes simulators that nobody booted for a
-  week. A shut-down simulator uses no memory, but about 0.7 GB of disk. The worktrees stay, and
-  `simlane up` makes a new simulator when one is needed.
+- After a pull, as a `post-merge` Git hook: `simlane clean --merged`. For each pull request that
+  merged, or closed a day ago, it removes the worktree, its lane, its Xcode DerivedData and the
+  local branch. It keeps a worktree with uncommitted changes, with commits that are in no pull
+  request, that is locked (`git worktree lock`), or that a process or agent uses. An agent can mark
+  its worktree by touching `agent-active` in its git dir once an hour. The command then does
+  `--idle 7`, and lists week-old worktrees that never had a pull request. It needs `gh`.
+- `simlane clean --idle 7` alone deletes simulators that nobody booted for a week. A shut-down
+  simulator uses no memory, but about 0.7 GB of disk.
+- In a script of your own that removes a worktree: `simlane clean --worktree <path>`. Without a
+  path, `clean` deletes every lane whose worktree is gone.
 - In Claude Code's `.claude/settings.json`, as a `SessionEnd` hook: `bun run simlane session-end`.
 
 ## Measure

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Env } from "./config.ts";
 import { attempt, say, waitFor } from "./process.ts";
 
 /** The pinned copy that simlane depends on. `npx serve-sim` would start slower and could drift. */
@@ -13,12 +14,12 @@ export function serveSimBinary(from = import.meta.dir): string {
   }
 }
 
-export function serveSim(argv: readonly string[]) {
-  return attempt(["node", serveSimBinary(), ...argv]);
+export function serveSim(argv: readonly string[], env?: Env) {
+  return attempt(["node", serveSimBinary(), ...argv], { env });
 }
 
-export function serveSimJson<T>(argv: readonly string[]): T {
-  const { ok, output, stdout } = serveSim(argv);
+export function serveSimJson<T>(argv: readonly string[], env?: Env): T {
+  const { ok, output, stdout } = serveSim(argv, env);
   if (!ok) throw new Error(`\`serve-sim ${argv.join(" ")}\` failed.\n${output}`);
   return JSON.parse(stdout) as T;
 }
@@ -72,17 +73,39 @@ export async function stopHelper(udid: string): Promise<boolean> {
   return true;
 }
 
-/** After an input repair the old helper keeps the lost connection, so it starts again. */
-export async function startHelper(udid: string, restart: boolean): Promise<string> {
+/** Whether a request from another device gets in with `token`. The header marks it as one. */
+export async function acceptsToken(url: string, token: string): Promise<boolean> {
+  const headers = { Authorization: `Bearer ${token}`, "X-Forwarded-For": "simlane" };
+  const signal = AbortSignal.timeout(20_000);
+  return fetch(url, { headers, signal }).then(
+    ({ ok }) => ok,
+    () => false,
+  );
+}
+
+/** Mbps. What serve-sim itself uses for a tunnel. */
+const REMOTE_BITRATE = "5";
+
+/**
+ * After an input repair the old helper keeps the lost connection, so it starts again. With a
+ * `token` it also answers other devices; requests from this Mac never need the token.
+ */
+export async function startHelper(udid: string, restart: boolean, token?: string): Promise<string> {
   const running = findHelper(udid);
-  if (running && !restart) return running.url;
+  if (running && !restart && (!token || (await acceptsToken(running.url, token)))) {
+    return running.url;
+  }
   if (running) await stopHelper(udid);
-  const { url } = serveSimJson<{ url: string }>([
-    "--detach",
-    "-q",
-    "--exit-on-simulator-shutdown",
-    udid,
-  ]);
+  const { url } = serveSimJson<{ url: string }>(
+    ["--detach", "-q", "--exit-on-simulator-shutdown", udid],
+    // In the environment, because every user of the Mac can read a command line.
+    token
+      ? {
+          SERVE_SIM_AUTH_TOKEN: token,
+          SERVE_SIM_MAX_BITRATE: process.env.SERVE_SIM_MAX_BITRATE || REMOTE_BITRATE,
+        }
+      : undefined,
+  );
   say("Input", `serve-sim started (${url})`);
   return url;
 }

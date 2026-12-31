@@ -17,6 +17,7 @@ import {
   startServer,
   stopServer,
 } from "./process.ts";
+import { isShared, remoteLink, remoteToken, share, tailnet } from "./remote.ts";
 import { serveSim, startHelper } from "./serve-sim.ts";
 import { idleHours, lane, markUsed, recordEvent, writeState, type ServerState } from "./session.ts";
 import {
@@ -39,6 +40,8 @@ export type UpOptions = {
   ports: ReadonlyMap<string, number>;
   narrow: boolean;
   watch: boolean;
+  /** Also show the simulator to the phone, over Tailscale. */
+  remote: boolean;
   flags: FlagValues;
 };
 
@@ -64,6 +67,10 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   }
   if (options.watch && options.device) throw new Error("Use --watch or --device, not both.");
   const { directory, simulator: simulatorName } = current.lane;
+  // Before a build that can take minutes. A lane that is shared stays shared.
+  const network =
+    options.remote || isShared(state.remote) || isShared(state.watchRemote) ? tailnet() : undefined;
+  const token = network && remoteToken();
   const host = devHost();
   const steps: StepTimes = {};
   const step = async <T>(name: string, work: () => T | Promise<T>): Promise<T> => {
@@ -260,9 +267,24 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
     repaired = true;
     await step("Open", () => open(true));
   }
-  const preview = await step("Input", () => startHelper(udid, repaired));
+  const preview = await step("Input", () => startHelper(udid, repaired, token));
   state.serveSim = udid;
   writeState(directory, state);
+  const shareAs = (key: "remote" | "watchRemote", target: string) =>
+    network &&
+    step("Remote", () =>
+      share({
+        tailnet: network,
+        target,
+        known: state[key],
+        log: join(directory, `${key}.log`),
+        save: (started) => {
+          state[key] = started;
+          writeState(directory, state);
+        },
+      }),
+    );
+  const remote = await shareAs("remote", preview);
   const watch = options.watch
     ? await step("Watch", async () => {
         const { deviceType, slimExcept } = config.watch!;
@@ -278,12 +300,14 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
         // Device Hub can hold the Watch's input too. The repair closes apps, so it comes first.
         const input = serveSim(["repair-input", "-d", own.udid]);
         installWatchApp(project, udid, own.udid);
-        const url = await startHelper(own.udid, !input.output.includes("no restart needed"));
+        const restart = !input.output.includes("no restart needed");
+        const url = await startHelper(own.udid, restart, token);
         state.watchServeSim = own.udid;
         writeState(directory, state);
         return { udid: own.udid, url };
       })
     : undefined;
+  const watchRemote = watch && (await shareAs("watchRemote", watch.url));
   // Again, because a build can take longer than the idle time.
   markUsed(directory);
   recordEvent({ event: "up", lane: current.lane.id, install: installed.action, steps });
@@ -295,7 +319,9 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
       `Metro: ${metroUrl}  (log: ${metroLog})`,
       ...Object.entries(servers).map(([name, { url, log }]) => `${name}: ${url}  (log: ${log})`),
       `Watch it: ${preview}`,
+      ...(remote ? [`On your phone: ${remoteLink(remote)}`] : []),
       ...(watch ? [`Apple Watch: ${watch.udid}  (${watch.url})`] : []),
+      ...(watchRemote ? [`Apple Watch, on your phone: ${remoteLink(watchRemote)}`] : []),
       `Took: ${Object.entries(steps)
         .filter(([, ms]) => ms >= 1000)
         .map(([name, ms]) => `${name} ${(ms / 1000).toFixed(0)}s`)

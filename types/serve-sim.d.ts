@@ -1,13 +1,14 @@
+import type { Env } from "./config.ts";
 /** The pinned copy that simlane depends on. `npx serve-sim` would start slower and could drift. */
 export declare function serveSimBinary(from?: string): string;
-export declare function serveSim(argv: readonly string[]): {
+export declare function serveSim(argv: readonly string[], env?: Env): {
     ok: boolean;
     status: number | null;
     missing: boolean;
     stdout: string;
     output: string;
 };
-export declare function serveSimJson<T>(argv: readonly string[]): T;
+export declare function serveSimJson<T>(argv: readonly string[], env?: Env): T;
 export type Helper = {
     url: string;
     pid: number;
@@ -22,5 +23,10 @@ export declare function findHelper(udid: string): Helper | undefined;
 /** The page that shows each simulator live, in a browser on this Mac. */
 export declare function watchPages(udids: readonly string[]): ReadonlyMap<string, string>;
 export declare function stopHelper(udid: string): Promise<boolean>;
-/** After an input repair the old helper keeps the lost connection, so it starts again. */
-export declare function startHelper(udid: string, restart: boolean): Promise<string>;
+/** Whether a request from another device gets in with `token`. The header marks it as one. */
+export declare function acceptsToken(url: string, token: string): Promise<boolean>;
+/**
+ * After an input repair the old helper keeps the lost connection, so it starts again. With a
+ * `token` it also answers other devices; requests from this Mac never need the token.
+ */
+export declare function startHelper(udid: string, restart: boolean, token?: string): Promise<string>;

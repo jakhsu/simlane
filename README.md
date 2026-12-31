@@ -28,7 +28,8 @@ worktree a lane, and makes a lane cheap:
 - **No forgotten lanes.** `simlane up` first stops other lanes that nobody used for 4 hours. A lane is
   in use when somebody runs a command on it, or when Metro or a server writes a log, as after an
   edit. The simulator keeps its app and data, so `simlane up` there brings it back in a minute
-  or two. Tapping by hand in Simulator does not count.
+  or two. Tapping by hand in Simulator does not count. This includes a worktree's simulator that
+  something else booted, such as `simctl boot`.
 - **Apple Watch.** `simlane up --watch` pairs a Watch with the lane's iPhone and opens the Watch app.
 - **On your phone.** `simlane up --remote` shows the simulator live on your phone, and takes touch.
 - **Honest taps.** `tap` and `swipe` say whether the screen changed.
@@ -178,7 +179,7 @@ Nothing leaves the Mac.
 
 | Variable | Effect |
 | --- | --- |
-| `SIMLANE_MAX` | How many other simulators may be booted (default 3) |
+| `SIMLANE_MAX` | How many iPhone simulators may be booted at once, with this one (default 3) |
 | `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long (default 4; 0 turns it off) |
 | `SIMLANE_HOST` | The address the app uses to reach Metro and the servers (default: the LAN address) |
 | `SIMLANE_REMOTE_HTTPS=0` | `up --remote` uses HTTP, so Tailscale requests no certificate |

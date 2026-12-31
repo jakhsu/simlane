@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { findConfig, loadProject } from "./config.ts";
 import { cleanDerivedData } from "./derived-data.ts";
 import { currentLane } from "./lanes.ts";
-import { isRunning, say, simctl, stopServer } from "./process.ts";
+import { isRunning, say, simctl, stopServer, trySimctl } from "./process.ts";
 import { unshare } from "./remote.ts";
 import { stopHelper } from "./serve-sim.ts";
 import {
@@ -17,7 +17,13 @@ import {
   type Lane,
   type State,
 } from "./session.ts";
-import { checkouts, deleteSimulator, idleSimulators, listSimulators } from "./simulators.ts";
+import {
+  checkouts,
+  deleteSimulator,
+  idleSimulators,
+  listSimulators,
+  type Simulator,
+} from "./simulators.ts";
 
 /** Stops one lane's servers, serve-sim and simulator. Never another lane's. */
 async function stopLane(own: Lane, state: State): Promise<boolean> {
@@ -64,6 +70,47 @@ export function allLanes(cache = CACHE): { project: string; lane: Lane; state: S
 }
 
 /**
+ * Lanes of `candidates` whose simulator is booted, but not by `simlane up`, for example by
+ * `simctl boot`. They have no state, and would hold a place under the limit for ever. A lane with
+ * state is not one of them, even when an old simlane did not record when it was used.
+ */
+export function strayLanes(
+  candidates: readonly Lane[],
+  simulators: readonly Simulator[],
+): { lane: Lane; simulator: Simulator; used: Date }[] {
+  return candidates.flatMap((own) => {
+    if (readState(own.directory).checkout) return [];
+    const simulator = simulators.find(
+      ({ name, state }) => name === own.simulator && state === "Booted",
+    );
+    if (!simulator?.lastUsedAt) return [];
+    // `tap` and `shot` record their use without `simlane up` too.
+    const times = [Date.parse(simulator.lastUsedAt), lastUsed(own.directory)?.getTime() ?? 0];
+    return [{ lane: own, simulator, used: new Date(Math.max(...times)) }];
+  });
+}
+
+/** A lane for each worktree of this repository, and of every repository that has a lane. */
+async function worktreeLanes(): Promise<Lane[]> {
+  const roots = new Map(
+    allLanes().flatMap(({ project, state }) =>
+      existsSync(state.checkout) ? [[project, state.checkout] as const] : [],
+    ),
+  );
+  if (findConfig(process.cwd())) {
+    const { config, checkout } = await loadProject();
+    roots.set(config.name, checkout);
+  }
+  return [...roots].flatMap(([project, root]) => {
+    try {
+      return checkouts(root).map((path) => lane(project, path));
+    } catch {
+      return []; // No longer a Git repository.
+    }
+  });
+}
+
+/**
  * Stops the running lanes, of every project, that nobody used for `hours`. A simulator keeps its
  * app and data, so `simlane up` in that checkout brings the lane back in a minute or two.
  */
@@ -73,8 +120,9 @@ export async function stopIdleLanes(options: {
   /** The id of a lane to leave alone. */
   except?: string;
 }): Promise<number> {
+  const simulators = listSimulators();
   const booted = new Set(
-    listSimulators().flatMap(({ name, state }) => (state === "Booted" ? [name] : [])),
+    simulators.flatMap(({ name, state }) => (state === "Booted" ? [name] : [])),
   );
   let count = 0;
   for (const { lane: own, state } of allLanes()) {
@@ -93,6 +141,22 @@ export async function stopIdleLanes(options: {
     say("Idle", `stopping ${idle}`);
     await stopLane(own, state);
     recordEvent({ event: "idle-stop", lane: own.id, hours: hoursSince(used) });
+  }
+  for (const { lane: own, simulator, used } of strayLanes(await worktreeLanes(), simulators)) {
+    if (own.id === options.except || hoursSince(used) < options.hours) continue;
+    count += 1;
+    const idle = `${own.simulator}: booted without \`simlane up\`, idle for ${hoursSince(used).toFixed(1)} hours`;
+    if (options.dryRun) {
+      console.log(`Would stop ${idle}.`);
+      continue;
+    }
+    say("Idle", `stopping ${idle}`);
+    for (const { udid, name, state } of simulators) {
+      if (state === "Booted" && (udid === simulator.udid || name === own.watch)) {
+        trySimctl("shutdown", udid);
+      }
+    }
+    recordEvent({ event: "idle-stop", lane: own.id, hours: hoursSince(used), stray: true });
   }
   return count;
 }

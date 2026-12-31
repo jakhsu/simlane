@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { median, report } from "../src/bench.ts";
+import { strayLanes } from "../src/down.ts";
 import { findConfig, loadProject } from "../src/config.ts";
 import { planRemoval } from "../src/derived-data.ts";
 import { isInputTaken } from "../src/device-hub.ts";
@@ -41,6 +42,26 @@ test("a lane is used by a command or by a new log line", () => {
   expect(hoursSince(lastUsed(directory)!, Date.UTC(2026, 0, 1, 11))).toBe(4);
   markUsed(directory);
   expect(hoursSince(lastUsed(directory)!)).toBeLessThan(1);
+});
+
+test("a stray is a booted lane simulator that `simlane up` did not start", () => {
+  const cache = temporary();
+  const [stray, tapped, known, off] = ["stray", "tapped", "known", "off"].map((name) =>
+    lane("app", `/repo/${name}`, cache),
+  );
+  const bootedAt = "2026-01-01T00:00:00Z";
+  const make = (name: string, state = "Booted") => ({ udid: name, name, state, lastUsedAt: bootedAt });
+  markUsed(tapped!.directory);
+  writeState(known!.directory, { checkout: "/repo/known", servers: {}, memory: {} });
+  const simulators = [
+    make("Someone's iPhone"),
+    ...[stray!, tapped!, known!].map(({ simulator }) => make(simulator)),
+    make(off!.simulator, "Shutdown"),
+  ];
+  const found = strayLanes([stray!, tapped!, known!, off!], simulators);
+  expect(found.map(({ lane: { id } }) => id)).toEqual([stray!.id, tapped!.id]);
+  expect(found[0]!.used).toEqual(new Date(bootedAt));
+  expect(hoursSince(found[1]!.used)).toBeLessThan(1);
 });
 
 test("the idle time can change or be turned off", () => {

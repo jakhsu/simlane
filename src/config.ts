@@ -96,7 +96,7 @@ export type Config = {
     minIos?: number;
     /** simslim categories to leave on, or false to boot with every daemon. */
     slimExcept?: readonly string[] | false;
-    /** How many simulators of other checkouts may be booted. SIMLANE_MAX overrides it. */
+    /** How many iPhone simulators may be booted at once, with this one. SIMLANE_MAX overrides it. */
     limit?: number;
     /** `simctl privacy grant` services. */
     permissions?: readonly string[];

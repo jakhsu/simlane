@@ -104,6 +104,8 @@ export type Config = {
         minIos?: number;
         /** simslim categories to leave on, or false to boot with every daemon. */
         slimExcept?: readonly string[] | false;
+        /** Single daemons to leave on, by launchd label. `simslim profiles <category>` lists them. */
+        slimKeep?: readonly string[];
         /** How many iPhone simulators may be booted at once, with this one. SIMLANE_MAX overrides it. */
         limit?: number;
         /** `simctl privacy grant` services. */
@@ -125,6 +127,8 @@ export type Config = {
         sources: readonly string[];
         /** simslim categories to leave on, or false to boot with every daemon. */
         slimExcept?: readonly string[] | false;
+        /** Single daemons to leave on, by launchd label. */
+        slimKeep?: readonly string[];
     };
     /**
      * The screens `simlane screens` captures. A function loads them only for that command, so they

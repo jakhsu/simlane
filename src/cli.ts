@@ -26,6 +26,8 @@ Set up
 This checkout's lane
   up [--narrow] [--watch] [--remote] [--device <UDID or name>] [--metro-port <port>] [--port <server>=<port>]
                               start what is missing and open the app; safe to run again.
+                              When every place is taken, it stops a lane idle for 30
+                              minutes, or waits up to 10 minutes for a place.
                               --watch also pairs an Apple Watch and opens its app.
                               --remote also shows the simulator to your phone, live and with
                               touch, over Tailscale, until \`down\` or 2 hours without a

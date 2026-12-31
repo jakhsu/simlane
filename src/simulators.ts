@@ -1,6 +1,5 @@
 import { DEFAULTS, type Config } from "./config.ts";
 import { attempt, run, say, simctl, trySimctl } from "./process.ts";
-import { recordEvent } from "./session.ts";
 
 export type Simulator = {
   udid: string;
@@ -214,6 +213,8 @@ export function limitError(options: {
   target: { udid?: string; name: string };
   limit: number;
   checkouts: ReadonlyMap<string, string>;
+  /** Names of simulators that another `up` is about to boot. */
+  starting?: readonly string[];
 }): string | undefined {
   // A slim Watch uses about 0.5 GB and belongs to an iPhone that counts already.
   const booted = options.simulators.filter(
@@ -221,7 +222,11 @@ export function limitError(options: {
   );
   const isTarget = ({ udid, name }: Simulator) =>
     udid === options.target.udid || name === options.target.name;
-  if (booted.some(isTarget) || booted.length < options.limit) return undefined;
+  const starting = (options.starting ?? []).filter(
+    (name) => name !== options.target.name && !booted.some((entry) => entry.name === name),
+  );
+  const taken = booted.length + starting.length;
+  if (booted.some(isTarget) || taken < options.limit) return undefined;
   const lines = booted.map(({ name, udid }) => {
     const checkout = options.checkouts.get(name);
     const stop = checkout
@@ -230,8 +235,9 @@ export function limitError(options: {
     return `  - ${name} (${udid}): ${stop}`;
   });
   return [
-    `Already booted: ${booted.length}. The limit is ${options.limit}.`,
+    `Already booted${starting.length > 0 ? " or starting" : ""}: ${taken}. The limit is ${options.limit}.`,
     ...lines,
+    ...starting.map((name) => `  - ${name}: another \`simlane up\` is starting it`),
     "Stop only a simulator whose session has finished; ask the human developer otherwise.",
     "To allow more, set SIMLANE_MAX, for example `SIMLANE_MAX=4 simlane up`.",
   ].join("\n");
@@ -242,13 +248,6 @@ export function checkouts(root: string): string[] {
     .split("\n")
     .filter((line) => line.startsWith("worktree "))
     .map((line) => line.slice("worktree ".length));
-}
-
-export function checkLimit(options: Parameters<typeof limitError>[0]) {
-  const error = limitError(options);
-  if (!error) return;
-  recordEvent({ event: "refused", target: options.target.name, limit: options.limit });
-  throw new Error(error);
 }
 
 /**

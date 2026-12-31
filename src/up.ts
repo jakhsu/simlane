@@ -4,7 +4,8 @@ import { appContext, NativeCodeMismatch } from "./app.ts";
 import { buildApp, installApp, installWatchApp } from "./builds.ts";
 import { DEFAULTS, type FlagValues, type RunningServer } from "./config.ts";
 import { restoreInput } from "./device-hub.ts";
-import { allLanes, stopIdleLanes } from "./down.ts";
+import type { DirectoryLock } from "./directory-lock.ts";
+import { allLanes, reclaimPlace, stopIdleLanes } from "./down.ts";
 import { currentLane } from "./lanes.ts";
 import { devHost } from "./network.ts";
 import {
@@ -17,6 +18,7 @@ import {
   startServer,
   stopServer,
 } from "./process.ts";
+import { reclaimMinutes, reservePlace, takeTurn, waitMinutes } from "./queue.ts";
 import { isShared, remoteLink, remoteToken, share, tailnet } from "./remote.ts";
 import { serveSim, startHelper } from "./serve-sim.ts";
 import {
@@ -30,9 +32,9 @@ import {
 } from "./session.ts";
 import {
   boot,
-  checkLimit,
   checkouts,
   findSimulator,
+  limitError,
   listSimulators,
   ownSimulator,
   pairWatch,
@@ -64,8 +66,24 @@ export class StepError extends Error {
 
 type StepTimes = Record<string, number>;
 
+/** How long a lane waits for the one before it to start. That usually takes one or two minutes. */
+const TURN_MS = 3 * 60 * 1000;
+
 /** Leaves this checkout's simulator with the app open on this checkout's own servers. */
 export async function up(options: UpOptions): Promise<{ udid: string; steps: StepTimes }> {
+  const locks: DirectoryLock[] = [];
+  try {
+    return await start(options, locks);
+  } finally {
+    for (const lock of locks) lock.release();
+  }
+}
+
+/** `locks` holds what it must give back, also when it fails. */
+async function start(
+  options: UpOptions,
+  locks: DirectoryLock[],
+): Promise<{ udid: string; steps: StepTimes }> {
   if (options.narrow && options.device) throw new Error("Use --narrow or --device, not both.");
   const current = await currentLane();
   const { project, state } = current;
@@ -108,17 +126,54 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   }
 
   // Before the servers start, so a refused run leaves nothing behind.
-  await step("Limit", () => {
-    const simulators = listSimulators();
-    checkLimit({
-      simulators,
-      target: options.device ? findSimulator(simulators, options.device) : { name: simulatorName },
-      limit: simulatorLimit(process.env.SIMLANE_MAX, config.simulator?.limit),
-      checkouts: new Map(
-        checkouts(checkout).map((path) => [lane(config.name, path).simulator, path]),
-      ),
+  const limit = simulatorLimit(process.env.SIMLANE_MAX, config.simulator?.limit);
+  const wait = waitMinutes(process.env.SIMLANE_WAIT_MINUTES);
+  // Who turned the idle stop off wants no lane stopped.
+  const reclaim = hours > 0 ? reclaimMinutes(process.env.SIMLANE_RECLAIM_MINUTES) / 60 : 0;
+  const cold = await step("Limit", async () => {
+    const all = listSimulators();
+    const target = options.device
+      ? findSimulator(all, options.device)
+      : (all.find(({ name }) => name === simulatorName) ?? { name: simulatorName, state: "" });
+    if (target.state === "Booted") return false;
+    const paths = new Map(
+      checkouts(checkout).map((path) => [lane(config.name, path).simulator, path]),
+    );
+    const place = await reservePlace({
+      simulator: target.name,
+      waitMs: wait * 60 * 1000,
+      onWait: (reason) => say("Limit", `${reason}\nWaiting up to ${wait} minutes for a place.`),
+      refusal: async (starting) => {
+        const check = () =>
+          limitError({ simulators: listSimulators(), target, limit, checkouts: paths, starting });
+        let refusal = check();
+        while (
+          refusal &&
+          reclaim > 0 &&
+          (await reclaimPlace({ hours: reclaim, except: current.lane.id, starting }))
+        ) {
+          refusal = check();
+        }
+        return refusal;
+      },
+    }).catch((error: unknown) => {
+      recordEvent({ event: "refused", target: target.name, limit });
+      throw error;
     });
+    if (place) locks.push(place);
+    return true;
   });
+  // Before the servers too: two lanes that start together would pick the same free port.
+  const turn = cold
+    ? await step("Turn", () =>
+        takeTurn({
+          waitMs: TURN_MS,
+          onWait: () => say("Turn", "another lane is starting; waiting up to 3 minutes for it"),
+        }),
+      )
+    : undefined;
+  if (turn) locks.push(turn);
+
   const prepareContext = {
     checkout,
     host,
@@ -224,7 +279,10 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
       ? findSimulator(simulators, options.device)
       : ownSimulator(simulatorName, simulators, type, settings.minIos ?? DEFAULTS.minIos);
     // Always, because a booted iPhone would have to restart for a later --watch.
-    boot(target, options.device ? false : (settings.slimExcept ?? []), config.watch && WATCH_LINK);
+    boot(target, options.device ? false : (settings.slimExcept ?? []), [
+      ...(settings.slimKeep ?? []),
+      ...(config.watch ? WATCH_LINK : []),
+    ]);
     return target;
   });
   const { udid } = simulator;
@@ -276,6 +334,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
     repaired = true;
     await step("Open", () => open(true));
   }
+  turn?.release();
   const preview = await step("Input", () => startHelper(udid, repaired, token));
   state.serveSim = udid;
   writeState(directory, state);
@@ -304,7 +363,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   const remote = await shareAs("remote", simulator);
   const watch = options.watch
     ? await step("Watch", async () => {
-        const { deviceType, slimExcept } = config.watch!;
+        const { deviceType, slimExcept, slimKeep = [] } = config.watch!;
         const own = ownSimulator(
           current.lane.watch,
           listSimulators(),
@@ -313,7 +372,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
           "watchOS",
         );
         pairWatch(own.udid, udid);
-        boot(own, slimExcept ?? [], WATCH_LINK);
+        boot(own, slimExcept ?? [], [...slimKeep, ...WATCH_LINK]);
         // Device Hub can hold the Watch's input too. The repair closes apps, so it comes first.
         const input = serveSim(["repair-input", "-d", own.udid]);
         installWatchApp(project, udid, own.udid);

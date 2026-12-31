@@ -4,7 +4,7 @@ import { findConfig, loadProject } from "./config.ts";
 import { cleanDerivedData } from "./derived-data.ts";
 import { currentLane } from "./lanes.ts";
 import { isRunning, say, simctl, stopServer, trySimctl } from "./process.ts";
-import { unshare } from "./remote.ts";
+import { isShared, unshare } from "./remote.ts";
 import { stopHelper } from "./serve-sim.ts";
 import {
   CACHE,
@@ -110,6 +110,67 @@ async function worktreeLanes(): Promise<Lane[]> {
   });
 }
 
+type RunningLane = {
+  id: string;
+  simulator: string;
+  booted: boolean;
+  /** For a message: where it is, or how it started. */
+  origin: string;
+  /** Undefined when an old simlane did not record it. */
+  used: () => Date | undefined;
+  shared: () => boolean;
+  stop: () => Promise<void>;
+  stray?: true;
+};
+
+/** Every lane, of every project, with a booted simulator or a running server. */
+async function runningLanes(): Promise<RunningLane[]> {
+  const simulators = listSimulators();
+  const booted = new Set(
+    simulators.flatMap(({ name, state }) => (state === "Booted" ? [name] : [])),
+  );
+  const lanes = allLanes().flatMap(({ lane: own, state }): RunningLane[] => {
+    const servers = [state.metro, ...Object.values(state.servers)];
+    if (!booted.has(own.simulator) && !servers.some((server) => isRunning(server))) return [];
+    return [
+      {
+        id: own.id,
+        simulator: own.simulator,
+        booted: booted.has(own.simulator),
+        origin: state.checkout,
+        used: () => lastUsed(own.directory),
+        shared: () => isShared(state.remote) || isShared(state.watchRemote),
+        stop: async () => void (await stopLane(own, state)),
+      },
+    ];
+  });
+  const strays = strayLanes(await worktreeLanes(), simulators).map(
+    ({ lane: own, simulator, used }): RunningLane => ({
+      id: own.id,
+      simulator: own.simulator,
+      booted: true,
+      origin: "booted without `simlane up`",
+      used: () => {
+        const now = lastUsed(own.directory);
+        return now && now > used ? now : used;
+      },
+      shared: () => false,
+      stop: async () => {
+        for (const { udid, name, state } of simulators) {
+          if (state === "Booted" && (udid === simulator.udid || name === own.watch)) {
+            trySimctl("shutdown", udid);
+          }
+        }
+      },
+      stray: true,
+    }),
+  );
+  return [...lanes, ...strays];
+}
+
+const describeIdle = ({ simulator, origin }: RunningLane, hours: number) =>
+  `${simulator}: idle for ${hours.toFixed(1)} hours (${origin})`;
+
 /**
  * Stops the running lanes, of every project, that nobody used for `hours`. A simulator keeps its
  * app and data, so `simlane up` in that checkout brings the lane back in a minute or two.
@@ -120,45 +181,58 @@ export async function stopIdleLanes(options: {
   /** The id of a lane to leave alone. */
   except?: string;
 }): Promise<number> {
-  const simulators = listSimulators();
-  const booted = new Set(
-    simulators.flatMap(({ name, state }) => (state === "Booted" ? [name] : [])),
-  );
   let count = 0;
-  for (const { lane: own, state } of allLanes()) {
-    const servers = [state.metro, ...Object.values(state.servers)];
-    if (own.id === options.except) continue;
-    if (!booted.has(own.simulator) && !servers.some((server) => isRunning(server))) continue;
+  for (const running of await runningLanes()) {
+    if (running.id === options.except) continue;
     // Read just before the stop: stopping the lanes before this one takes seconds.
-    const used = lastUsed(own.directory);
+    const used = running.used();
     if (!used || hoursSince(used) < options.hours) continue;
     count += 1;
-    const idle = `${own.simulator}: idle for ${hoursSince(used).toFixed(1)} hours (${state.checkout})`;
+    const idle = describeIdle(running, hoursSince(used));
     if (options.dryRun) {
       console.log(`Would stop ${idle}.`);
       continue;
     }
     say("Idle", `stopping ${idle}`);
-    await stopLane(own, state);
-    recordEvent({ event: "idle-stop", lane: own.id, hours: hoursSince(used) });
-  }
-  for (const { lane: own, simulator, used } of strayLanes(await worktreeLanes(), simulators)) {
-    if (own.id === options.except || hoursSince(used) < options.hours) continue;
-    count += 1;
-    const idle = `${own.simulator}: booted without \`simlane up\`, idle for ${hoursSince(used).toFixed(1)} hours`;
-    if (options.dryRun) {
-      console.log(`Would stop ${idle}.`);
-      continue;
-    }
-    say("Idle", `stopping ${idle}`);
-    for (const { udid, name, state } of simulators) {
-      if (state === "Booted" && (udid === simulator.udid || name === own.watch)) {
-        trySimctl("shutdown", udid);
-      }
-    }
-    recordEvent({ event: "idle-stop", lane: own.id, hours: hoursSince(used), stray: true });
+    await running.stop();
+    const { id, stray } = running;
+    recordEvent({ event: "idle-stop", lane: id, hours: hoursSince(used), stray });
   }
   return count;
+}
+
+/** The lane to stop when another needs its place: the one idle for longest, if long enough. */
+export function laneToReclaim<
+  T extends Pick<RunningLane, "id" | "simulator" | "booted" | "used" | "shared">,
+>(
+  lanes: readonly T[],
+  options: { hours: number; except: string; starting: readonly string[] },
+): T | undefined {
+  return lanes
+    .flatMap((entry) => {
+      const used = entry.used();
+      const spare =
+        entry.booted && entry.id !== options.except && !options.starting.includes(entry.simulator);
+      return spare && used && hoursSince(used) >= options.hours ? [{ entry, used }] : [];
+    })
+    .sort((left, right) => left.used.getTime() - right.used.getTime())
+    .find(({ entry }) => !entry.shared())?.entry;
+}
+
+/** Stops one lane that nobody used for `hours`, so another can boot. Says whether it did. */
+export async function reclaimPlace(options: {
+  hours: number;
+  except: string;
+  starting: readonly string[];
+}): Promise<boolean> {
+  const running = laneToReclaim(await runningLanes(), options);
+  const used = running?.used();
+  if (!running || !used) return false;
+  const hours = hoursSince(used);
+  say("Limit", `every place is taken; stopping ${describeIdle(running, hours)}`);
+  await running.stop();
+  recordEvent({ event: "reclaim", lane: running.id, hours, stray: running.stray });
+  return true;
 }
 
 /**

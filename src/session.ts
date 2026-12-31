@@ -103,7 +103,7 @@ function hoursSetting(name: string, value: string | undefined, fallback: number)
   return hours;
 }
 
-/** After how many hours `simlane up` stops another lane. 0 turns it off. */
+/** After how many hours `simlane up` stops another lane, also when there is room. 0 turns it off. */
 export const idleHours = (value: string | undefined) =>
   hoursSetting("SIMLANE_IDLE_HOURS", value, 4);
 

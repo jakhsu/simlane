@@ -51,7 +51,7 @@ export declare function markUsed(directory: string): void;
  */
 export declare function lastUsed(directory: string): Date | undefined;
 export declare function hoursSince(date: Date, now?: number): number;
-/** After how many hours `simlane up` stops another lane. 0 turns it off. */
+/** After how many hours `simlane up` stops another lane, also when there is room. 0 turns it off. */
 export declare const idleHours: (value: string | undefined) => number;
 /** After how many hours without a connected device a shared simulator is shared no more. */
 export declare const remoteIdleHours: (value: string | undefined) => number;

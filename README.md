@@ -24,7 +24,11 @@ worktree a lane, and makes a lane cheap:
 - **Less memory.** It boots simulators with [simslim](https://github.com/MobAI-App/simslim), which
   turns off daemons that apps do not use.
 - **Faster builds.** When a build is needed, all worktrees share one Xcode compilation cache.
-- **A limit.** It refuses to boot one simulator too many, and says which worktree holds the others.
+- **A limit.** It never boots one simulator too many. When every place is taken, `simlane up` stops
+  the lane that was idle for longest, if that is 30 minutes or more and no phone link is open to it.
+  With no such lane it waits up to 10 minutes for a place, then says which worktrees hold them.
+- **One start at a time.** Booting, installing and bundling take most of the CPU for a minute, so
+  lanes that start together take turns. None waits more than 3 minutes for its turn.
 - **No forgotten lanes.** `simlane up` first stops other lanes that nobody used for 4 hours. A lane is
   in use when somebody runs a command on it, or when Metro or a server writes a log, as after an
   edit. The simulator keeps its app and data, so `simlane up` there brings it back in a minute
@@ -184,6 +188,8 @@ Nothing leaves the Mac.
 | --- | --- |
 | `SIMLANE_MAX` | How many iPhone simulators may be booted at once, with this one (default 3) |
 | `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long (default 4; 0 turns it off) |
+| `SIMLANE_RECLAIM_MINUTES` | At the limit, a lane that nobody used for this long gives its place to a new one (default 30; 0 turns it off, and so does `SIMLANE_IDLE_HOURS=0`) |
+| `SIMLANE_WAIT_MINUTES` | How long `simlane up` waits for a place at the limit (default 10; 0 refuses at once) |
 | `SIMLANE_HOST` | The address the app uses to reach Metro and the servers (default: the LAN address) |
 | `SIMLANE_REMOTE_IDLE_HOURS` | `up --remote` stops sharing after this long without a connected device (default 2; 0 turns it off) |
 | `SIMLANE_REMOTE_HTTPS=0` | `up --remote` uses HTTP, so Tailscale requests no certificate |
@@ -198,7 +204,9 @@ Nothing leaves the Mac.
 - The Watch gives no accessibility tree, so there is no `ax`: tap by points and look at the screenshot.
   Workout mirroring does not work between simulators.
 - A build for Sign in with Apple or associated domains opens Device Hub for a moment; simlane ends it.
-- Slim simulators have no Siri, Spotlight, iCloud, widgets or universal links.
+- Slim simulators have no Siri, Spotlight, iCloud, widgets or universal links. Each repository chooses
+  what its app needs: `simulator.slimExcept` keeps whole simslim categories, and `simulator.slimKeep`
+  single daemons, which costs less memory. Both apply from the next boot.
 - The compilation cache turns on Swift explicit modules, which is tested on simulator builds only.
 
 ## License

@@ -56,9 +56,10 @@ export declare function limitError(options: {
     };
     limit: number;
     checkouts: ReadonlyMap<string, string>;
+    /** Names of simulators that another `up` is about to boot. */
+    starting?: readonly string[];
 }): string | undefined;
 export declare function checkouts(root: string): string[];
-export declare function checkLimit(options: Parameters<typeof limitError>[0]): void;
 /**
  * A new simulator asks "Open in …?" before it passes a link on, and the dev client shows its
  * menu, a tour of it and a floating button over the screen. Each blocks the app until someone taps.

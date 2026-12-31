@@ -33,7 +33,8 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
 7. `simlane down` when you finish. An idle lane holds several gigabytes.
 
 When a command says that your simulator is not booted, run `simlane up` again. Another checkout's
-`up` stops a lane that nobody used for 4 hours. The app and its data are still there.
+`up` stops a lane that nobody used for 4 hours, or for 30 minutes when every place is taken. The app
+and its data are still there.
 
 For the Apple Watch, when the config has `watch`: `simlane up --watch`, then `tap`, `swipe`, `shot`
 and `record` with `--watch`. It has no `ax`: tap by points, half of the screenshot's pixels, and look
@@ -53,12 +54,12 @@ request and run `simlane clean --merged <branch>` there. It never removes unsave
   again: a second tap can undo the first. Do not hide their output with `/dev/null` or `| tail`.
 - Stop only your own lane. Do not use `pkill`, `serve-sim --kill`, or quit Device Hub: each one
   also stops other sessions' simulators.
-- When `up` refuses because too many simulators are booted, run `simlane status`, and ask the
-  human which one may stop. Do not raise `SIMLANE_MAX` yourself.
+- When every place is taken, `up` waits up to 10 minutes for one by itself. Let it wait, and do other
+  work meanwhile. When it refuses after that, run `simlane status`, and ask the human which one may stop. Do not raise `SIMLANE_MAX` yourself.
 - An empty `ax` after "Device Hub had taken over touch input" is expected. Tap by coordinates from
   a screenshot, in points, not pixels.
 - A slim simulator has no Siri, Spotlight, iCloud, widgets or universal links. To test those, set
-  `simulator.slimExcept` in the config.
+  `simulator.slimExcept` (a whole category) or `simulator.slimKeep` (one daemon) in the config.
 
 ## Set up
 

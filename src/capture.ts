@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, renameSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { bootedSimulator, currentLane } from "./lanes.ts";
 import { attempt, run, simctl, sleep } from "./process.ts";
+import { isCaptured } from "./screens-sheet.ts";
 
 async function target(file: string | undefined, extension: string, watch: boolean) {
   const current = await currentLane();
@@ -15,6 +16,11 @@ async function target(file: string | undefined, extension: string, watch: boolea
 
 export async function shot(file?: string, watch = false): Promise<string> {
   const { udid, path } = await target(file, "png", watch);
+  if (isCaptured(dirname(path), basename(path))) {
+    throw new Error(
+      `${path} is from \`simlane screens\`, and its manifest.json would describe the wrong image. Use another name.`,
+    );
+  }
   simctl("io", udid, "screenshot", path);
   return path;
 }

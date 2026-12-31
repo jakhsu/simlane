@@ -37,7 +37,9 @@ This checkout's lane
   tap <x> <y> | tap @eN       tap, then say whether the screen changed
   swipe <x1> <y1> <x2> <y2> [--ms 200]
   type <text>                 type into the focused field
-  shot [file]                 save a screenshot and print its path
+  shot [file]                 save a screenshot and print its path. \`screens --pr\` puts
+                              those in .screens/before and .screens/after in the pull
+                              request
   record <seconds> [file]     save a video and print its path
   tap, swipe, shot, record --watch
                               the same on the Apple Watch, which has no ax: tap by points

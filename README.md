@@ -43,7 +43,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.12.0
+bun add -d github:jakhsu/simlane#v0.13.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -173,6 +173,20 @@ lists captures every state, so a missing entry costs time, never a missed screen
 both captures and `--compare` also prints what moved or changed size. `--pr` needs `gh`. It pushes
 the images to `refs/pr-screens/<branch>`, which a normal clone never downloads; anyone who can read
 the repository can see them. A pre-push hook of your own must let that ref through.
+
+For a screen that no state covers, take the images yourself, with the same file name in both
+folders:
+
+```sh
+simlane shot .screens/before/dev.png       # before you edit
+simlane shot .screens/after/dev.png        # after
+simlane screens --pr                       # with the captured screens, if there are any
+```
+
+simlane does not check these images for a banner or an error screen, so look at each one. The pull
+request marks them "Taken by hand", because nothing records their device, language or commit. A new
+`simlane screens --output` run into the same folder keeps them; delete one that is out of date.
+`--compare` leaves them out.
 
 ## Measure
 

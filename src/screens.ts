@@ -15,7 +15,7 @@ import { compareScreens, compareSummary, layoutOf } from "./screens-compare.ts";
 import { publishToPull, type PrLanguage } from "./screens-pr.ts";
 import {
   buildSheetHtml,
-  emptyOutput,
+  prepareScreensOutput,
   type LayoutNode,
   type ScreenResult,
   type ScreenSheet,
@@ -96,7 +96,8 @@ Run \`simlane up\` first.
   --states <a,b>       default: all
   --languages <a,b>    default: all
   --changed            only the states that files changed since the default branch can change
-  --output <dir>       where to put the images and an index.html, replaced on every run
+  --output <dir>       where to put the images and an index.html. A new run replaces the
+                       last one, and keeps images you saved there with \`simlane shot\`
                        (default: a folder of this lane, outside the repository)
   --layout             also save each screen's elements in points, for --compare
   --settle <seconds>   how long a moving screen may take to stand still (default 2)
@@ -108,7 +109,9 @@ Run \`simlane up\` first.
                        do not capture: put two --output folders side by side in --output
                        (default .screens/compare) and print what moved or changed size
   --pr [<dir>...]      do not capture: put the folders (default .screens/before
-                       .screens/after) side by side in this branch's pull request
+                       .screens/after) side by side in this branch's pull request.
+                       Images you saved there with \`simlane shot <dir>/<name>.png\` go
+                       with them, paired by file name
 
 It never saves an image that React Native's "Refreshing..." banner or error screen covers: it
 restarts the app and tries again, ${MAX_ATTEMPTS} times in all. It exits 1 when a screen failed.`;
@@ -268,7 +271,10 @@ async function captureScreens(options: {
     ),
     results: [],
   };
-  await emptyOutput(output, "screens");
+  await prepareScreensOutput(
+    output,
+    plan.map(({ filename }) => filename),
+  );
   // Metro shows its "Refreshing..." banner for every image that appears in the repository, so the
   // images are taken outside it and copied in at the end.
   mkdirSync(CACHE, { recursive: true });

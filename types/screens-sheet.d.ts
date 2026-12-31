@@ -35,6 +35,20 @@ export type ScreenSheet = {
     languages: Record<string, string>;
     results: ScreenResult[];
 };
+/** Whether `simlane screens` saved this image, so its manifest describes it. */
+export declare function isCaptured(folder: string, file: string): boolean;
+/** What is in the folder besides a `simlane screens` run: images taken by hand, and the rest. */
+export declare function handTaken(folder: string): {
+    images: string[];
+    others: string[];
+};
+/** The file name without its extension: what pairs an image with the same one in another folder. */
+export declare function imageName(file: string): string;
+/**
+ * Makes a folder ready for a new run of `simlane screens`. Removes only what the last run saved,
+ * so images taken by hand stay. `filenames` are the images the new run will save.
+ */
+export declare function prepareScreensOutput(path: string, filenames: readonly string[]): Promise<void>;
 /** Makes an empty folder, and replaces an old one only when simlane made it. */
 export declare function emptyOutput(path: string, kind: "screens" | "compare"): Promise<void>;
 export declare function readSheet(folder: string): Promise<ScreenSheet>;

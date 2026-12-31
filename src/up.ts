@@ -19,7 +19,15 @@ import {
 } from "./process.ts";
 import { isShared, remoteLink, remoteToken, share, tailnet } from "./remote.ts";
 import { serveSim, startHelper } from "./serve-sim.ts";
-import { idleHours, lane, markUsed, recordEvent, writeState, type ServerState } from "./session.ts";
+import {
+  idleHours,
+  lane,
+  markUsed,
+  recordEvent,
+  remoteIdleHours,
+  writeState,
+  type ServerState,
+} from "./session.ts";
 import {
   boot,
   checkLimit,
@@ -71,6 +79,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   const network =
     options.remote || isShared(state.remote) || isShared(state.watchRemote) ? tailnet() : undefined;
   const token = network && remoteToken();
+  const remoteHours = remoteIdleHours(process.env.SIMLANE_REMOTE_IDLE_HOURS);
   const host = devHost();
   const steps: StepTimes = {};
   const step = async <T>(name: string, work: () => T | Promise<T>): Promise<T> => {
@@ -276,6 +285,8 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
       share({
         tailnet: network,
         target,
+        hours: remoteHours,
+        directory,
         known: state[key],
         log: join(directory, `${key}.log`),
         save: (started) => {
@@ -322,6 +333,9 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
       ...(remote ? [`On your phone: ${remoteLink(remote)}`] : []),
       ...(watch ? [`Apple Watch: ${watch.udid}  (${watch.url})`] : []),
       ...(watchRemote ? [`Apple Watch, on your phone: ${remoteLink(watchRemote)}`] : []),
+      ...(remote && remoteHours > 0
+        ? [`The phone link stops after ${remoteHours} hours without a phone. Again: simlane up --remote`]
+        : []),
       `Took: ${Object.entries(steps)
         .filter(([, ms]) => ms >= 1000)
         .map(([name, ms]) => `${name} ${(ms / 1000).toFixed(0)}s`)

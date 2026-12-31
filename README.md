@@ -29,7 +29,7 @@ worktree a lane, and makes a lane cheap:
   With no such lane it waits up to 10 minutes for a place, then says which worktrees hold them.
 - **One start at a time.** Booting, installing and bundling take most of the CPU for a minute, so
   lanes that start together take turns. None waits more than 3 minutes for its turn.
-- **No forgotten lanes.** `simlane up` first stops other lanes that nobody used for 4 hours. A lane is
+- **No forgotten lanes.** `simlane up` first stops other lanes that nobody used for an hour. A lane is
   in use when somebody runs a command on it, or when Metro or a server writes a log, as after an
   edit. The simulator keeps its app and data, so `simlane up` there brings it back in a minute
   or two. Tapping by hand in Simulator does not count. This includes a worktree's simulator that
@@ -117,7 +117,7 @@ and on the phone.
   delete that file and run `simlane up --remote` again in each shared lane.
 - Each lane has its own link, the same one each time. It ends with the simulator, however that shuts
   down, and does not open another lane's simulator later. `simlane status` prints it again.
-- A shared lane that nobody used for 4 hours stops itself, link and all, so nothing stays open when
+- A shared lane that nobody used for an hour stops itself, link and all, so nothing stays open when
   you forget it. A connected phone counts as use. `simlane up --remote` brings back the same link.
 - With mains power, the Mac stays awake while a lane is shared. On battery, or with the lid closed and
   no display, it can still sleep.
@@ -186,7 +186,7 @@ Nothing leaves the Mac.
 | Variable | Effect |
 | --- | --- |
 | `SIMLANE_MAX` | How many iPhone simulators may be booted at once, with this one (default 3) |
-| `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long, and a shared lane stops itself (default 4; 0 turns it off) |
+| `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long, and a shared lane stops itself (default 1; 0 turns it off) |
 | `SIMLANE_RECLAIM_MINUTES` | At the limit, a lane that nobody used for this long gives its place to a new one (default 30; 0 turns it off, and so does `SIMLANE_IDLE_HOURS=0`) |
 | `SIMLANE_WAIT_MINUTES` | How long `simlane up` waits for a place at the limit (default 10; 0 refuses at once) |
 | `SIMLANE_HOST` | The address the app uses to reach Metro and the servers (default: the LAN address) |

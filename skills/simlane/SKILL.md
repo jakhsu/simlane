@@ -25,7 +25,7 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
    That address opens only on this Mac. When the human is on a phone or away from the Mac, run
    `simlane up --remote` and give them the whole "On your phone" link, with its `#token=…`. Give it to
    nobody else, and keep it out of commits, issues and pull requests. A connected phone
-   counts as use; after 4 hours without use the lane stops, and the same command brings the link back.
+   counts as use; after an hour without use the lane stops, and the same command brings the link back.
 6. When the config has `screens` (`simlane screens --list`), capture the screens your change touches:
    `simlane screens --states <a,b> --output .screens/before` before you edit and the same with
    `.screens/after` after it. Look at each image. Once the pull request is open,
@@ -33,7 +33,7 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
 7. `simlane down` when you finish. An idle lane holds several gigabytes.
 
 When a command says that your simulator is not booted, run `simlane up` again. Another checkout's
-`up` stops a lane that nobody used for 4 hours, or for 30 minutes when every place is taken. The app
+`up` stops a lane that nobody used for an hour, or for 30 minutes when every place is taken. The app
 and its data are still there.
 
 For the Apple Watch, when the config has `watch`: `simlane up --watch`, then `tap`, `swipe`, `shot`

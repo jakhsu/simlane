@@ -65,7 +65,7 @@ test("a stray is a booted lane simulator that `simlane up` did not start", () =>
 });
 
 test("the idle time can change or be turned off", () => {
-  expect(idleHours(undefined)).toBe(4);
+  expect(idleHours(undefined)).toBe(1);
   expect(idleHours("0.5")).toBe(0.5);
   expect(idleHours("0")).toBe(0);
   expect(() => idleHours("soon")).toThrow("SIMLANE_IDLE_HOURS");

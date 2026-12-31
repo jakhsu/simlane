@@ -31,7 +31,7 @@ This checkout's lane
                               --watch also pairs an Apple Watch and opens its app.
                               --remote also shows the simulator to your phone, live and with
                               touch, over Tailscale, until \`down\`; the lane also stops
-                              itself after 4 hours without use (SIMLANE_IDLE_HOURS)
+                              itself after an hour without use (SIMLANE_IDLE_HOURS)
   down                        stop its servers, serve-sim and simulator
   ax [--json]                 what is on screen, with @eN refs and points to tap
   tap <x> <y> | tap @eN       tap, then say whether the screen changed
@@ -53,7 +53,7 @@ Every lane on this Mac
                               page that shows each one live
   down --idle <hours> [--dry-run]
                               stop the lanes nobody used for that long; \`up\` does this
-                              for other lanes after 4 hours (SIMLANE_IDLE_HOURS)
+                              for other lanes after an hour (SIMLANE_IDLE_HOURS)
   clean [--worktree <path>] [--dry-run]
                               delete lanes whose worktree is gone, or the given one,
                               and the Xcode DerivedData of deleted workspaces

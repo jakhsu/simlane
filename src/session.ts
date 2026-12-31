@@ -103,7 +103,7 @@ export function hoursSince(date: Date, now = Date.now()): number {
  * stops itself. 0 turns it off.
  */
 export function idleHours(value: string | undefined): number {
-  if (value === undefined || value === "") return 4;
+  if (value === undefined || value === "") return 1;
   const hours = Number(value);
   if (!(hours >= 0)) throw new Error(`SIMLANE_IDLE_HOURS must be 0 or more, not "${value}".`);
   return hours;

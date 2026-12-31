@@ -397,7 +397,7 @@ async function start(
       ...(watch ? [`Apple Watch: ${watch.udid}  (${watch.url})`] : []),
       ...(watchRemote ? [`Apple Watch, on your phone: ${remoteLink(watchRemote)}`] : []),
       ...(remote && hours > 0
-        ? [`The lane and its link stop after ${hours} hours without use. Again: simlane up --remote`]
+        ? [`The lane and its link stop after ${hours} hour${hours === 1 ? "" : "s"} without use. Again: simlane up --remote`]
         : []),
       `Took: ${Object.entries(steps)
         .filter(([, ms]) => ms >= 1000)

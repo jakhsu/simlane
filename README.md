@@ -111,7 +111,8 @@ and on the phone.
   with test accounts only. When you lose a phone, remove it from the tailnet.
 - One token serves all lanes of this Mac, in `~/Library/Caches/simlane/remote-token`. For a new one,
   delete that file and run `simlane up --remote` again in each shared lane.
-- `simlane status` prints the link again. `simlane down` ends it.
+- Each lane has its own link, the same one each time. It ends with the simulator, however that shuts
+  down, and does not open another lane's simulator later. `simlane status` prints it again.
 - It also ends by itself when no device was connected for 2 hours, so a forgotten link does not stay
   open. The lane stays up; `simlane up --remote` shares it again at the same address. While a device
   is connected, the lane counts as used.

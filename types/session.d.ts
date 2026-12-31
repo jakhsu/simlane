@@ -6,13 +6,14 @@ export type ServerState = {
     key: string;
 };
 /**
- * `group` runs `remote-serve.ts`, which shows `target`, a serve-sim on loopback, at `url`, until no
- * device was connected for `hours`.
+ * `group` runs `remote-serve.ts`, which shows `target` at `url`, until no device was connected for
+ * `hours`. `target` is the simulator's serve-sim, whose pid is `helper`: the page ends with it.
  */
 export type RemoteState = {
     group: number;
     port: number;
     target: string;
+    helper: number;
     url: string;
     hours: number;
 };

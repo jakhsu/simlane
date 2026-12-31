@@ -1,12 +1,31 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { attempt, firstFreePort, listeningProcess, say, startServer, waitFor } from "./process.ts";
-import { acceptsToken } from "./serve-sim.ts";
+import { attempt, listeningProcess, say, startServer, waitFor } from "./process.ts";
+import { acceptsToken, findHelper } from "./serve-sim.ts";
 import { CACHE, type RemoteState } from "./session.ts";
 
 const TAILSCALE = ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"];
-const FIRST_PORT = 7300;
+
+/** Clear of the usual ports of Metro and dev servers, and of those macOS gives out itself. */
+const PORTS = { first: 20_000, count: 10_000 };
+
+/**
+ * The same port for a simulator each time, so its link stays the same, and an old link does not
+ * open another simulator. `reserved` holds the ports of other lanes, also of stopped ones.
+ */
+export function remotePort(
+  simulator: string,
+  reserved: ReadonlySet<number>,
+  taken: (port: number) => boolean,
+): number {
+  const start = createHash("sha256").update(simulator).digest().readUInt32BE(0) % PORTS.count;
+  for (let step = 0; step < PORTS.count; step += 1) {
+    const port = PORTS.first + ((start + step) % PORTS.count);
+    if (!reserved.has(port) && !taken(port)) return port;
+  }
+  throw new Error("No port is free to share the simulator.");
+}
 
 export type Tailnet = { cli: string; host: string; https: boolean };
 
@@ -61,7 +80,7 @@ export const remoteLink = (remote: RemoteState) => `${remote.url}/#token=${remot
 export function isShared(remote: RemoteState | undefined): remote is RemoteState {
   if (!remote) return false;
   const command = attempt(["ps", "-o", "command=", "-p", String(remote.group)]).stdout;
-  return command.includes(`/remote-serve.ts `) && command.includes(` ${remote.port} ${remote.target} `);
+  return command.includes(`/remote-serve.ts `) && command.includes(` ${remote.port} ${remote.target} ${remote.helper} `);
 }
 
 /**
@@ -71,7 +90,8 @@ export function isShared(remote: RemoteState | undefined): remote is RemoteState
  */
 export async function share(options: {
   tailnet: Tailnet;
-  target: string;
+  simulator: { udid: string; name: string };
+  reserved: ReadonlySet<number>;
   /** Without a connected device. 0 is for ever. */
   hours: number;
   /** The lane's, where a connected device counts as use. */
@@ -80,22 +100,28 @@ export async function share(options: {
   log: string;
   save: (remote: RemoteState) => void;
 }): Promise<RemoteState> {
-  const { target, hours, directory, known, log, save } = options;
+  const { simulator, reserved, hours, directory, known, log, save } = options;
+  const running = findHelper(simulator.udid);
+  if (!running) throw new Error(`serve-sim does not run for ${simulator.name}.`);
+  const { url: target, pid: helper } = running;
   const { cli, host, https } = options.tailnet;
   const scheme = https ? "https" : "http";
   const live = isShared(known);
-  const same = live && known.target === target && known.hours === hours;
+  const same =
+    live && known.target === target && known.helper === helper && known.hours === hours;
   if (same && known.url.startsWith(`${scheme}://${host}:`)) return known;
   if (live) await unshare(known);
-  // The same port again when it is free, so the page on the phone only needs a reload.
-  const port = firstFreePort(
-    known?.port ?? FIRST_PORT,
+  // It may be ending by itself right now, because its serve-sim restarted.
+  if (known) await portClosed(known.port).catch(() => {});
+  const port = remotePort(
+    simulator.name,
+    reserved,
     (candidate) => listeningProcess(candidate) !== undefined,
   );
   const group = await startServer({
     argv: [
       ...[process.execPath, join(import.meta.dir, "remote-serve.ts")],
-      ...[cli, scheme, String(port), target, String(hours), directory],
+      ...[cli, scheme, String(port), target, String(helper), String(hours), directory],
     ],
     cwd: "/",
     env: {},
@@ -103,7 +129,7 @@ export async function share(options: {
     ready: /Available within your tailnet/,
     timeoutMs: 30_000,
   });
-  const remote = { group, port, target, url: `${scheme}://${host}:${port}`, hours };
+  const remote = { group, port, target, helper, url: `${scheme}://${host}:${port}`, hours };
   save(remote);
   // The first HTTPS request waits for the certificate, so it is made here and not on the phone.
   const token = remoteToken();
@@ -118,15 +144,23 @@ export async function share(options: {
   return remote;
 }
 
+const portClosed = (port: number) =>
+  waitFor(
+    () => (listeningProcess(port) === undefined ? true : undefined),
+    15_000,
+    () => `Port ${port} is still shared.`,
+  );
+
 export async function unshare(remote: RemoteState | undefined): Promise<boolean> {
   if (!isShared(remote)) return false;
   const { port } = remote;
-  process.kill(-remote.group, "SIGTERM");
-  await waitFor(
-    () => (listeningProcess(port) === undefined ? true : undefined),
-    15_000,
-    () => `\`tailscale serve\` did not stop. Its process group is ${remote.group}.`,
-  );
+  try {
+    process.kill(-remote.group, "SIGTERM");
+  } catch (error) {
+    // It can end by itself since the check.
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+  await portClosed(port);
   say("Remote", `no longer shared (port ${port})`);
   return true;
 }

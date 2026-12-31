@@ -4,7 +4,7 @@ import { appContext, NativeCodeMismatch } from "./app.ts";
 import { buildApp, installApp, installWatchApp } from "./builds.ts";
 import { DEFAULTS, type FlagValues, type RunningServer } from "./config.ts";
 import { restoreInput } from "./device-hub.ts";
-import { stopIdleLanes } from "./down.ts";
+import { allLanes, stopIdleLanes } from "./down.ts";
 import { currentLane } from "./lanes.ts";
 import { devHost } from "./network.ts";
 import {
@@ -279,12 +279,18 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
   const preview = await step("Input", () => startHelper(udid, repaired, token));
   state.serveSim = udid;
   writeState(directory, state);
-  const shareAs = (key: "remote" | "watchRemote", target: string) =>
+  const shareAs = (key: "remote" | "watchRemote", shown: { udid: string; name: string }) =>
     network &&
     step("Remote", () =>
       share({
         tailnet: network,
-        target,
+        simulator: shown,
+        reserved: new Set(
+          allLanes()
+            .filter(({ lane: other }) => other.id !== current.lane.id)
+            .flatMap(({ state: other }) => [other.remote, other.watchRemote])
+            .flatMap((other) => (other ? [other.port] : [])),
+        ),
         hours: remoteHours,
         directory,
         known: state[key],
@@ -295,7 +301,7 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
         },
       }),
     );
-  const remote = await shareAs("remote", preview);
+  const remote = await shareAs("remote", simulator);
   const watch = options.watch
     ? await step("Watch", async () => {
         const { deviceType, slimExcept } = config.watch!;
@@ -315,10 +321,10 @@ export async function up(options: UpOptions): Promise<{ udid: string; steps: Ste
         const url = await startHelper(own.udid, restart, token);
         state.watchServeSim = own.udid;
         writeState(directory, state);
-        return { udid: own.udid, url };
+        return { udid: own.udid, name: own.name, url };
       })
     : undefined;
-  const watchRemote = watch && (await shareAs("watchRemote", watch.url));
+  const watchRemote = watch && (await shareAs("watchRemote", watch));
   // Again, because a build can take longer than the idle time.
   markUsed(directory);
   recordEvent({ event: "up", lane: current.lane.id, install: installed.action, steps });

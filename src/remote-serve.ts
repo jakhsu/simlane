@@ -1,15 +1,16 @@
 /**
- * Runs `tailscale serve` for one simulator until no device was connected for some hours. A process
- * of its own, because the agent that shared the simulator can be gone by then.
+ * Runs `tailscale serve` for one simulator until that simulator shuts down, or no device was
+ * connected for some hours. A process of its own, because the agent that shared the simulator can
+ * be gone by then.
  *
- * `bun remote-serve.ts <tailscale> <http|https> <port> <target> <hours> <lane directory>`
+ * `bun remote-serve.ts <tailscale> <http|https> <port> <target> <helper> <hours> <lane directory>`
  */
 import { spawn } from "node:child_process";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { markUsed } from "./session.ts";
 
-const [cli, scheme, port, target, hours, directory] = process.argv.slice(2) as [
-  ...[string, string, string, string, string, string],
+const [cli, scheme, port, target, helper, hours, directory] = process.argv.slice(2) as [
+  ...[string, string, string, string, string, string, string],
 ];
 const { hostname, port: targetPort } = new URL(target);
 const idleMs = Number(hours) * 60 * 60 * 1000;
@@ -58,4 +59,17 @@ relay.listen(0, "127.0.0.1", () => {
     }
   };
   setInterval(check, idleMs > 0 ? Math.min(60_000, idleMs / 4) : 60_000);
+
+  // The simulator's serve-sim ends a few seconds after it, however it was shut down. Then the link
+  // must end too: another simulator's serve-sim can get the same port.
+  setInterval(() => {
+    try {
+      process.kill(Number(helper), 0);
+    } catch {
+      console.log("Stopped: the simulator is no longer running.");
+      serve.kill("SIGTERM");
+      for (const device of devices) device.destroy();
+      relay.close();
+    }
+  }, 1000);
 });

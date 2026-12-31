@@ -43,7 +43,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.10.0
+bun add -d github:jakhsu/simlane#v0.11.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 

@@ -16,8 +16,8 @@ export const CACHE = process.env.SIMLANE_HOME || join(homedir(), "Library/Caches
 /** `key` is what the server was started with. A different key means it must restart. */
 export type ServerState = { port: number; group: number; key: string };
 /**
- * `group` runs `remote-serve.ts`, which shows `target` at `url`, until no device was connected for
- * `hours`. `target` is the simulator's serve-sim, whose pid is `helper`: the page ends with it.
+ * `group` runs `remote-serve.ts`, which shows `target` at `url`, and stops the lane when nobody used
+ * it for `hours`. `target` is the simulator's serve-sim, whose pid is `helper`: the page ends with it.
  */
 export type RemoteState = {
   group: number;
@@ -71,6 +71,8 @@ export function writeState(directory: string, state: State) {
 }
 
 const USED = "used";
+/** Written by `remote-serve.ts`, which would keep its own lane in use with them. */
+const NOT_USE = ["remote.log", "watchRemote.log"];
 
 export function markUsed(directory: string) {
   mkdirSync(directory, { recursive: true });
@@ -85,7 +87,7 @@ export function markUsed(directory: string) {
 export function lastUsed(directory: string): Date | undefined {
   if (!existsSync(join(directory, USED))) return undefined;
   const times = readdirSync(directory)
-    .filter((name) => name === USED || name.endsWith(".log"))
+    .filter((name) => name === USED || (name.endsWith(".log") && !NOT_USE.includes(name)))
     .map((name) => statSync(join(directory, name)).mtimeMs);
   return new Date(Math.max(...times));
 }
@@ -96,20 +98,16 @@ export function hoursSince(date: Date, now = Date.now()): number {
   return (now - date.getTime()) / HOUR;
 }
 
-function hoursSetting(name: string, value: string | undefined, fallback: number): number {
-  if (value === undefined || value === "") return fallback;
+/**
+ * After how many hours `simlane up` stops another lane, also when there is room, and a shared lane
+ * stops itself. 0 turns it off.
+ */
+export function idleHours(value: string | undefined): number {
+  if (value === undefined || value === "") return 1;
   const hours = Number(value);
-  if (!(hours >= 0)) throw new Error(`${name} must be 0 or more, not "${value}".`);
+  if (!(hours >= 0)) throw new Error(`SIMLANE_IDLE_HOURS must be 0 or more, not "${value}".`);
   return hours;
 }
-
-/** After how many hours `simlane up` stops another lane, also when there is room. 0 turns it off. */
-export const idleHours = (value: string | undefined) =>
-  hoursSetting("SIMLANE_IDLE_HOURS", value, 4);
-
-/** After how many hours without a connected device a shared simulator is shared no more. */
-export const remoteIdleHours = (value: string | undefined) =>
-  hoursSetting("SIMLANE_REMOTE_IDLE_HOURS", value, 2);
 
 export function writeJson(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true });

@@ -6,8 +6,8 @@ export type ServerState = {
     key: string;
 };
 /**
- * `group` runs `remote-serve.ts`, which shows `target` at `url`, until no device was connected for
- * `hours`. `target` is the simulator's serve-sim, whose pid is `helper`: the page ends with it.
+ * `group` runs `remote-serve.ts`, which shows `target` at `url`, and stops the lane when nobody used
+ * it for `hours`. `target` is the simulator's serve-sim, whose pid is `helper`: the page ends with it.
  */
 export type RemoteState = {
     group: number;
@@ -51,10 +51,11 @@ export declare function markUsed(directory: string): void;
  */
 export declare function lastUsed(directory: string): Date | undefined;
 export declare function hoursSince(date: Date, now?: number): number;
-/** After how many hours `simlane up` stops another lane, also when there is room. 0 turns it off. */
-export declare const idleHours: (value: string | undefined) => number;
-/** After how many hours without a connected device a shared simulator is shared no more. */
-export declare const remoteIdleHours: (value: string | undefined) => number;
+/**
+ * After how many hours `simlane up` stops another lane, also when there is room, and a shared lane
+ * stops itself. 0 turns it off.
+ */
+export declare function idleHours(value: string | undefined): number;
 export declare function writeJson(file: string, value: unknown): void;
 /** A local history of runs and refusals, so limits can be set from numbers. Never sent anywhere. */
 export declare function recordEvent(event: Record<string, unknown>, cache?: string): void;

@@ -29,7 +29,7 @@ worktree a lane, and makes a lane cheap:
   With no such lane it waits up to 10 minutes for a place, then says which worktrees hold them.
 - **One start at a time.** Booting, installing and bundling take most of the CPU for a minute, so
   lanes that start together take turns. None waits more than 3 minutes for its turn.
-- **No forgotten lanes.** `simlane up` first stops other lanes that nobody used for 4 hours. A lane is
+- **No forgotten lanes.** `simlane up` first stops other lanes that nobody used for an hour. A lane is
   in use when somebody runs a command on it, or when Metro or a server writes a log, as after an
   edit. The simulator keeps its app and data, so `simlane up` there brings it back in a minute
   or two. Tapping by hand in Simulator does not count. This includes a worktree's simulator that
@@ -43,7 +43,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.11.0
+bun add -d github:jakhsu/simlane#v0.12.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -117,9 +117,8 @@ and on the phone.
   delete that file and run `simlane up --remote` again in each shared lane.
 - Each lane has its own link, the same one each time. It ends with the simulator, however that shuts
   down, and does not open another lane's simulator later. `simlane status` prints it again.
-- It also ends by itself when no device was connected for 2 hours, so a forgotten link does not stay
-  open. The lane stays up; `simlane up --remote` shares it again at the same address. While a device
-  is connected, the lane counts as used.
+- A shared lane that nobody used for an hour stops itself, link and all, so nothing stays open when
+  you forget it. A connected phone counts as use. `simlane up --remote` brings back the same link.
 - With mains power, the Mac stays awake while a lane is shared. On battery, or with the lid closed and
   no display, it can still sleep.
 - Turn on [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) in Tailscale. Browsers
@@ -187,11 +186,10 @@ Nothing leaves the Mac.
 | Variable | Effect |
 | --- | --- |
 | `SIMLANE_MAX` | How many iPhone simulators may be booted at once, with this one (default 3) |
-| `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long (default 4; 0 turns it off) |
+| `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long, and a shared lane stops itself (default 1; 0 turns it off) |
 | `SIMLANE_RECLAIM_MINUTES` | At the limit, a lane that nobody used for this long gives its place to a new one (default 30; 0 turns it off, and so does `SIMLANE_IDLE_HOURS=0`) |
 | `SIMLANE_WAIT_MINUTES` | How long `simlane up` waits for a place at the limit (default 10; 0 refuses at once) |
 | `SIMLANE_HOST` | The address the app uses to reach Metro and the servers (default: the LAN address) |
-| `SIMLANE_REMOTE_IDLE_HOURS` | `up --remote` stops sharing after this long without a connected device (default 2; 0 turns it off) |
 | `SIMLANE_REMOTE_HTTPS=0` | `up --remote` uses HTTP, so Tailscale requests no certificate |
 | `SIMLANE_BUILD_CACHE=0` | Build without the compilation cache |
 | `SIMLANE_HOME` | Where state, logs and caches live (default `~/Library/Caches/simlane`) |

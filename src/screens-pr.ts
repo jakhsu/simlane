@@ -3,7 +3,14 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { attempt, run } from "./process.ts";
-import { escapeHtml, readSheet, type ScreenResult, type ScreenSheet } from "./screens-sheet.ts";
+import {
+  escapeHtml,
+  handTaken,
+  imageName,
+  readSheet,
+  type ScreenResult,
+  type ScreenSheet,
+} from "./screens-sheet.ts";
 
 /** The section of a pull request body that `simlane screens --pr` fills. */
 export const PR_SCREENS_START = "<!-- pr-screens:start -->";
@@ -30,6 +37,9 @@ const TEXT = {
     separator: ", ",
     missing: "Not captured",
     failed: "Failed: ",
+    byHand: "Taken by hand",
+    aboutByHand:
+      "Images marked “Taken by hand” have no record of their device, language or commit.",
   },
   "zh-TW": {
     title: "畫面",
@@ -38,6 +48,8 @@ const TEXT = {
     separator: "，",
     missing: "沒有拍",
     failed: "沒拍到：",
+    byHand: "手動拍的",
+    aboutByHand: "標示「手動拍的」的圖，沒有記錄裝置、語言和 commit。",
   },
 } as const;
 
@@ -56,7 +68,13 @@ export function githubWebUrl(remoteUrl: string): string | undefined {
   return match ? `https://github.com/${match[1]}/${match[2]}` : undefined;
 }
 
-export type PrScreensColumn = { name: string; sheet: ScreenSheet };
+export type PrScreensColumn = {
+  name: string;
+  /** Missing when the folder has only images taken by hand. */
+  sheet?: ScreenSheet;
+  /** File names of the images taken by hand. */
+  byHand?: readonly string[];
+};
 
 export function prScreensRef(branch: string) {
   return `${PR_SCREENS_REF_PREFIX}${branch}`;
@@ -73,18 +91,19 @@ export function columnName(folder: string) {
   return name;
 }
 
-export function prScreensImage(column: string, result: Pick<ScreenResult, "state" | "language">) {
-  return `${column}/${result.state}-${result.language}.jpg`;
+const resultName = ({ state, language }: ScreenResult) => `${state}-${language}`;
+
+/** The path in the commit. `readColumn` makes sure that a name is there once in a folder. */
+export function prScreensImage(column: string, name: string) {
+  return `${column}/${name}.jpg`;
 }
 
-/** One row per state and language that any column has, in the order the columns list them. */
-function rowKeys(columns: readonly PrScreensColumn[]) {
-  const keys: { state: ScreenResult["state"]; language: ScreenResult["language"] }[] = [];
-  for (const column of columns)
-    for (const result of column.sheet.results)
-      if (!keys.some((key) => key.state === result.state && key.language === result.language))
-        keys.push({ state: result.state, language: result.language });
-  return keys;
+/** One row per image name that any column has: the captured screens, then the others. */
+function rowNames(columns: readonly PrScreensColumn[]) {
+  return new Set([
+    ...columns.flatMap(({ sheet }) => (sheet?.results ?? []).map(resultName)),
+    ...columns.flatMap(({ byHand }) => (byHand ?? []).map(imageName)),
+  ]);
 }
 
 export function buildPrScreensBlock(options: {
@@ -95,35 +114,50 @@ export function buildPrScreensBlock(options: {
 }) {
   const { columns, repoUrl, commit } = options;
   const text = TEXT[options.language ?? "en"];
-  const sources = columns.map(({ name, sheet }) =>
-    text.source(
-      name,
-      [
-        escapeHtml(sheet.device),
-        `\`${escapeHtml(sheet.commit)}\``,
-        ...Object.entries(sheet.options).map(
-          ([option, value]) => `${escapeHtml(option)} \`${escapeHtml(value)}\``,
-        ),
-        sheet.createdAt.slice(0, 10),
-      ].join(text.separator),
-    ),
+  const sources = columns.flatMap(({ name, sheet }) =>
+    sheet
+      ? text.source(
+          name,
+          [
+            escapeHtml(sheet.device),
+            `\`${escapeHtml(sheet.commit)}\``,
+            ...Object.entries(sheet.options).map(
+              ([option, value]) => `${escapeHtml(option)} \`${escapeHtml(value)}\``,
+            ),
+            sheet.createdAt.slice(0, 10),
+          ].join(text.separator),
+        )
+      : [],
   );
+  if (columns.some(({ byHand }) => byHand?.length)) sources.push(`- ${text.aboutByHand}`);
   const header = columns.map(({ name }) => `<th>${escapeHtml(name)}</th>`).join("");
-  const rows = rowKeys(columns).map((key) => {
-    const cells = columns.map(({ name, sheet }) => {
-      const result = sheet.results.find(
-        (entry) => entry.state === key.state && entry.language === key.language,
-      );
-      if (!result) return `<td valign="top">${text.missing}</td>`;
-      if (result.error !== undefined)
-        return `<td valign="top">${text.failed}${escapeHtml(result.error)}</td>`;
-      const url = `${repoUrl}/raw/${commit}/${prScreensImage(name, result)}`;
-      const notes = (result.notes ?? []).map((note) => `<br><sub>⚠️ ${escapeHtml(note)}</sub>`);
-      const alt = escapeHtml(`${name} ${key.state} ${key.language}`);
-      return `<td valign="top"><a href="${url}"><img src="${url}" width="${THUMB_WIDTH}" alt="${alt}"></a>${notes.join("")}</td>`;
+  const rows = [...rowNames(columns)].map((row) => {
+    const find = (sheet?: ScreenSheet) => sheet?.results.find((entry) => resultName(entry) === row);
+    const screen = columns.map(({ sheet }) => find(sheet)).find(Boolean);
+    // A blank line in a file name would end the HTML block.
+    const title = escapeHtml(
+      screen ? `${screen.state} ${screen.language}` : row.replace(/\s+/g, " "),
+    );
+    const cells = columns.map(({ name, sheet, byHand }) => {
+      const path = prScreensImage(name, row).split("/").map(encodeURIComponent).join("/");
+      const url = `${repoUrl}/raw/${commit}/${path}`;
+      const image = `<a href="${url}"><img src="${url}" width="${THUMB_WIDTH}" alt="${escapeHtml(name)} ${title}"></a>`;
+      const result = find(sheet);
+      const parts: string[] = [];
+      if (result?.error !== undefined) parts.push(`${text.failed}${escapeHtml(result.error)}`);
+      else if (result) {
+        const notes = (result.notes ?? []).map((note) => `<sub>⚠️ ${escapeHtml(note)}</sub>`);
+        parts.push(image, ...notes);
+      }
+      if (byHand?.some((file) => imageName(file) === row))
+        parts.push(image, `<sub>${text.byHand}</sub>`);
+      return `<td valign="top">${parts.join("<br>") || text.missing}</td>`;
     });
-    const description = columns.map(({ sheet }) => sheet.states[key.state]).find(Boolean) ?? "";
-    const label = `<b>${escapeHtml(key.state)}</b><br>${escapeHtml(key.language)}<br><sub>${escapeHtml(description)}</sub>`;
+    const description = columns.map(({ sheet }) => sheet?.states[screen?.state ?? ""]).find(Boolean);
+    // In <code>, GitHub does not turn a file name such as `@name` or `#12` into a link.
+    const label = screen
+      ? `<b>${escapeHtml(screen.state)}</b><br>${escapeHtml(screen.language)}<br><sub>${escapeHtml(description ?? "")}</sub>`
+      : `<code>${title}</code>`;
     return `<tr>\n<td valign="top">${label}</td>\n${cells.join("\n")}\n</tr>`;
   });
   return `${PR_SCREENS_START}
@@ -151,8 +185,24 @@ export function insertPrScreensBlock(body: string, block: string) {
   return `${body.trimEnd()}\n\n${block}\n`;
 }
 
+const savedResults = (sheet?: ScreenSheet) =>
+  (sheet?.results ?? []).filter(({ error }) => error === undefined);
+
 async function readColumn(folder: string): Promise<PrScreensColumn> {
-  return { name: columnName(folder), sheet: await readSheet(folder) };
+  const { images } = handTaken(folder);
+  const onlyByHand = images.length > 0 && !existsSync(join(folder, "manifest.json"));
+  const sheet = onlyByHand ? undefined : await readSheet(folder);
+  // `dev.png` and `Dev.jpg` would be one path in the commit.
+  const taken = new Map(
+    savedResults(sheet).map((result) => [resultName(result).toLowerCase(), result.filename]),
+  );
+  for (const image of images) {
+    const name = imageName(image).toLowerCase();
+    const other = taken.get(name);
+    if (other) throw new Error(`${folder} has both ${other} and ${image}. Rename one.`);
+    taken.set(name, image);
+  }
+  return { name: columnName(folder), sheet, byHand: images };
 }
 
 /**
@@ -177,7 +227,11 @@ export async function publishPrScreens(options: {
   const names = columns.map((column) => column.name);
   const repeated = names.find((name, index) => names.indexOf(name) !== index);
   if (repeated) throw new Error(`Two folders are both named ${repeated}. Rename one.`);
-  if (!columns.some((column) => column.sheet.results.some((result) => !result.error)))
+  const images = columns.map(({ sheet, byHand = [] }) => [
+    ...savedResults(sheet).map((result) => ({ name: resultName(result), file: result.filename })),
+    ...byHand.map((file) => ({ name: imageName(file), file })),
+  ]);
+  if (images.every((list) => list.length === 0))
     throw new Error("No screenshot was captured in these folders.");
 
   const remoteUrl = git("remote", "get-url", remote);
@@ -188,13 +242,13 @@ export async function publishPrScreens(options: {
     let total = 0;
     for (const [index, column] of columns.entries()) {
       await mkdir(join(tree, column.name), { recursive: true });
-      for (const result of column.sheet.results) {
-        if (result.error !== undefined) continue;
-        const target = join(tree, prScreensImage(column.name, result));
-        await convert(join(options.folders[index]!, result.filename), target);
+      for (const { name, file } of images[index]!) {
+        const path = prScreensImage(column.name, name);
+        const target = join(tree, path);
+        await convert(join(options.folders[index]!, file), target);
         const { size } = await stat(target);
         if (size > IMAGE_MAX_BYTES)
-          throw new Error(`${prScreensImage(column.name, result)} is over 1 MB as a JPEG.`);
+          throw new Error(`${path} is over 1 MB as a JPEG.`);
         total += size;
       }
     }
@@ -209,7 +263,8 @@ export async function publishPrScreens(options: {
       GIT_INDEX_FILE: join(stage, "index"),
       GIT_WORK_TREE: tree,
     };
-    run(["git", "add", "--all", "--", "."], { cwd: tree, env });
+    // --force: an ignore rule of the user must not drop an image whose name it matches.
+    run(["git", "add", "--all", "--force", "--", "."], { cwd: tree, env });
     const treeId = run(["git", "write-tree"], { cwd: tree, env }).trim();
     const commit = git("commit-tree", treeId, "-m", `pr-screens: ${options.branch}`);
     const ref = prScreensRef(options.branch);
@@ -236,10 +291,18 @@ export async function publishToPull(options: {
   const folders = options.folders
     .map((folder) => resolve(folder))
     .filter((folder) => {
-      const captured = existsSync(join(folder, "manifest.json"));
-      if (!captured) console.log(`Skipping ${folder}: it has no manifest.json.`);
-      return captured;
+      const { images, others } = handTaken(folder);
+      if (others.length > 0)
+        console.warn(`Left out of ${folder}, not a .png or .jpg file: ${others.join(", ")}`);
+      const found = images.length > 0 || existsSync(join(folder, "manifest.json"));
+      if (!found) console.log(`Skipping ${folder}: it has no screenshots.`);
+      return found;
     });
+  if (folders.length === 0) {
+    throw new Error(
+      `No screenshots in ${options.folders.join(" or ")}. Save one with \`simlane shot <folder>/<name>.png\` or \`simlane screens --output <folder>\`.`,
+    );
+  }
   const branch = attempt(["git", "branch", "--show-current"], { cwd: repoRoot }).stdout.trim();
   const published = await publishPrScreens({ folders, branch, repoRoot, language });
   console.log(`Pushed the screenshots to ${published.ref} (${published.commit.slice(0, 8)}).`);

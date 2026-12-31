@@ -29,7 +29,9 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
 6. When the config has `screens` (`simlane screens --list`), capture the screens your change touches:
    `simlane screens --states <a,b> --output .screens/before` before you edit and the same with
    `.screens/after` after it. Look at each image. Once the pull request is open,
-   `simlane screens --pr` puts them in it, side by side.
+   `simlane screens --pr` puts them in it, side by side. For a screen that no state covers,
+   bring it up yourself and run `simlane shot .screens/before/<name>.png` before the
+   edit and `simlane shot .screens/after/<name>.png` after it. `--pr` pairs them by file name.
 7. `simlane down` when you finish. An idle lane holds several gigabytes.
 
 When a command says that your simulator is not booted, run `simlane up` again. Another checkout's

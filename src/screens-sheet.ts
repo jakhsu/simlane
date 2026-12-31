@@ -1,6 +1,6 @@
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import type { Frame } from "./touch.ts";
 
 export type LayoutNode = {
@@ -41,16 +41,89 @@ export type ScreenSheet = {
 
 const MARKER = ".simlane-screens.json";
 
+const IMAGE = /\.(png|jpe?g)$/i;
+
+// macOS treats `Home.png` and `home.png` as one file.
+const sameName = (name: string) => name.normalize("NFC").toLowerCase();
+
+/** The images that the folder's last `simlane screens` run saved, by `sameName`. */
+function capturedImages(folder: string): Set<string> {
+  try {
+    const sheet = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")) as ScreenSheet;
+    const saved = sheet.results.filter(({ error }) => error === undefined);
+    return new Set(saved.map(({ filename }) => sameName(filename)));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Whether `simlane screens` saved this image, so its manifest describes it. */
+export function isCaptured(folder: string, file: string) {
+  return capturedImages(folder).has(sameName(file));
+}
+
+/** What is in the folder besides a `simlane screens` run: images taken by hand, and the rest. */
+export function handTaken(folder: string): { images: string[]; others: string[] } {
+  const images: string[] = [];
+  const others: string[] = [];
+  if (!existsSync(folder)) return { images, others };
+  const captured = capturedImages(folder);
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const { name } = entry;
+    if (name.startsWith(".") || ["manifest.json", "index.html"].includes(name)) continue;
+    if (captured.has(sameName(name))) continue;
+    (entry.isFile() && IMAGE.test(name) ? images : others).push(name);
+  }
+  return { images: images.sort(), others: others.sort() };
+}
+
+/** The file name without its extension: what pairs an image with the same one in another folder. */
+export function imageName(file: string) {
+  return file.slice(0, file.length - extname(file).length).normalize("NFC");
+}
+
+/** Which command made the folder. Undefined: somebody else's folder. */
+function madeBy(path: string): string | undefined {
+  try {
+    return (JSON.parse(readFileSync(join(path, MARKER), "utf8")) as { kind?: string }).kind;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Makes a folder ready for a new run of `simlane screens`. Removes only what the last run saved,
+ * so images taken by hand stay. `filenames` are the images the new run will save.
+ */
+export async function prepareScreensOutput(path: string, filenames: readonly string[]) {
+  if (existsSync(path) && !lstatSync(path).isSymbolicLink()) {
+    const { images, others } = handTaken(path);
+    const planned = new Set(filenames.map(sameName));
+    const clash = images.find((image) => planned.has(sameName(image)));
+    if (clash) {
+      throw new Error(
+        `${join(path, clash)} is not in the folder's manifest.json, so it may be taken by hand, and this run would replace it. Rename or remove it.`,
+      );
+    }
+    const onlyImages =
+      others.length === 0 &&
+      !["manifest.json", "index.html"].some((file) => existsSync(join(path, file)));
+    if (madeBy(path) === "screens" || onlyImages) {
+      const captured = capturedImages(path);
+      const old = readdirSync(path).filter((name) => captured.has(sameName(name)));
+      for (const name of [...old, "manifest.json", "index.html"])
+        await rm(join(path, name), { force: true });
+      await writeFile(join(path, MARKER), `${JSON.stringify({ kind: "screens" })}\n`);
+      return;
+    }
+  }
+  await emptyOutput(path, "screens");
+}
+
 /** Makes an empty folder, and replaces an old one only when simlane made it. */
 export async function emptyOutput(path: string, kind: "screens" | "compare") {
   if (existsSync(path)) {
-    let made: string | undefined;
-    try {
-      made = (JSON.parse(readFileSync(join(path, MARKER), "utf8")) as { kind?: string }).kind;
-    } catch {
-      // No marker: somebody else's folder.
-    }
-    if (made !== kind || lstatSync(path).isSymbolicLink()) {
+    if (madeBy(path) !== kind || lstatSync(path).isSymbolicLink()) {
       throw new Error(`Refusing to replace ${path}: simlane did not make it. Remove it yourself.`);
     }
     await rm(path, { recursive: true });

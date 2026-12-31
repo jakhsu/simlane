@@ -161,6 +161,7 @@ function capture(
   args: string[],
   env: Record<string, string> = {},
   prepare?: (output: string) => void,
+  command = (output: string) => ["screens", "--output", output, "--settle", "0.01"],
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "simlane-screens-")));
   folders.push(root);
@@ -173,7 +174,7 @@ function capture(
   prepare?.(output);
   const cli = resolve(import.meta.dir, "../src/cli.ts");
   const child = Bun.spawnSync(
-    [process.execPath, cli, "screens", "--output", output, "--settle", "0.01", ...args],
+    [process.execPath, cli, ...command(output), ...args],
     {
       cwd: project,
       env: {
@@ -273,11 +274,71 @@ describe.skipIf(process.platform !== "darwin")("simlane screens", () => {
     expect(result.links).toEqual([]);
   });
 
+  test("replaces its last run, and keeps what was saved by hand", () => {
+    const result = capture(["--states", "home", "--languages", "ja"], {}, (output) => {
+      mkdirSync(output);
+      const results = [{ state: "old", language: "en", filename: "old-en.png" }];
+      writeFileSync(join(output, ".simlane-screens.json"), '{"kind":"screens"}');
+      writeFileSync(join(output, "manifest.json"), JSON.stringify({ results }));
+      for (const file of ["old-en.png", "dev.png", "clip.mp4"])
+        writeFileSync(join(output, file), file);
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.files).toEqual([
+      ".simlane-screens.json",
+      "clip.mp4",
+      "dev.png",
+      "home-ja.png",
+      "index.html",
+      "manifest.json",
+    ]);
+  });
+
+  test("captures into a folder that has only images taken by hand", () => {
+    const result = capture(["--states", "home", "--languages", "ja"], {}, (output) => {
+      mkdirSync(output);
+      writeFileSync(join(output, "dev.png"), "keep me");
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.files).toContain("dev.png");
+    expect(result.files).toContain("home-ja.png");
+  });
+
+  test("never replaces an image taken by hand", () => {
+    const result = capture([], {}, (output) => {
+      mkdirSync(output);
+      writeFileSync(join(output, "Home-ja.png"), "keep me");
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Rename or remove it");
+    expect(result.files).toEqual(["Home-ja.png"]);
+    expect(result.links).toEqual([]);
+  });
+
   test("asks for `simlane up` when the simulator is not booted", () => {
     const result = capture([], { TEST_STATE: "Shutdown" });
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("simlane up");
     expect(result.links).toEqual([]);
+  });
+
+  test("`shot` saves next to captured images, and does not replace one", () => {
+    const shot = (name: string) =>
+      capture(
+        [],
+        {},
+        (output) => {
+          mkdirSync(output);
+          const results = [{ state: "home", language: "en", filename: "home-en.png" }];
+          writeFileSync(join(output, "manifest.json"), JSON.stringify({ results }));
+        },
+        (output) => ["shot", join(output, name)],
+      );
+    expect(shot("dev.png").files).toEqual(["dev.png", "manifest.json"]);
+    const refused = shot("home-en.png");
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain("Use another name");
+    expect(refused.files).toEqual(["manifest.json"]);
   });
 
   test("a dry run touches nothing", () => {

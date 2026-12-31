@@ -1,4 +1,4 @@
-import { type ScreenResult, type ScreenSheet } from "./screens-sheet.ts";
+import { type ScreenSheet } from "./screens-sheet.ts";
 /** The section of a pull request body that `simlane screens --pr` fills. */
 export declare const PR_SCREENS_START = "<!-- pr-screens:start -->";
 export declare const PR_SCREENS_END = "<!-- pr-screens:end -->";
@@ -15,6 +15,8 @@ declare const TEXT: {
         readonly separator: ", ";
         readonly missing: "Not captured";
         readonly failed: "Failed: ";
+        readonly byHand: "Taken by hand";
+        readonly aboutByHand: "Images marked “Taken by hand” have no record of their device, language or commit.";
     };
     readonly "zh-TW": {
         readonly title: "畫面";
@@ -23,6 +25,8 @@ declare const TEXT: {
         readonly separator: "，";
         readonly missing: "沒有拍";
         readonly failed: "沒拍到：";
+        readonly byHand: "手動拍的";
+        readonly aboutByHand: "標示「手動拍的」的圖，沒有記錄裝置、語言和 commit。";
     };
 };
 export type PrLanguage = keyof typeof TEXT;
@@ -31,12 +35,16 @@ export declare function convertToJpeg(png: string, jpg: string): Promise<void>;
 export declare function githubWebUrl(remoteUrl: string): string | undefined;
 export type PrScreensColumn = {
     name: string;
-    sheet: ScreenSheet;
+    /** Missing when the folder has only images taken by hand. */
+    sheet?: ScreenSheet;
+    /** File names of the images taken by hand. */
+    byHand?: readonly string[];
 };
 export declare function prScreensRef(branch: string): string;
 /** The folder name becomes a path in the commit and the column title, so keep it plain. */
 export declare function columnName(folder: string): string;
-export declare function prScreensImage(column: string, result: Pick<ScreenResult, "state" | "language">): string;
+/** The path in the commit. `readColumn` makes sure that a name is there once in a folder. */
+export declare function prScreensImage(column: string, name: string): string;
 export declare function buildPrScreensBlock(options: {
     columns: readonly PrScreensColumn[];
     repoUrl: string;

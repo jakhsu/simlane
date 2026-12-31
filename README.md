@@ -39,7 +39,7 @@ worktree a lane, and makes a lane cheap:
 It needs macOS, Xcode, [Bun](https://bun.com) and Node 20 or later. Not published to npm yet:
 
 ```sh
-bun add -d github:jakhsu/simlane#v0.9.0
+bun add -d github:jakhsu/simlane#v0.10.0
 bun run simlane doctor  # says what this Mac lacks, and how to fix it
 ```
 
@@ -111,8 +111,10 @@ and on the phone.
   with test accounts only. When you lose a phone, remove it from the tailnet.
 - One token serves all lanes of this Mac, in `~/Library/Caches/simlane/remote-token`. For a new one,
   delete that file and run `simlane up --remote` again in each shared lane.
-- `simlane status` prints the link again. `simlane down` ends it, and so does the automatic stop of an
-  idle lane; touching the simulator from the phone does not count as use.
+- `simlane status` prints the link again. `simlane down` ends it.
+- It also ends by itself when no device was connected for 2 hours, so a forgotten link does not stay
+  open. The lane stays up; `simlane up --remote` shares it again at the same address. While a device
+  is connected, the lane counts as used.
 - With mains power, the Mac stays awake while a lane is shared. On battery, or with the lid closed and
   no display, it can still sleep.
 - Turn on [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) in Tailscale. Browsers
@@ -182,6 +184,7 @@ Nothing leaves the Mac.
 | `SIMLANE_MAX` | How many iPhone simulators may be booted at once, with this one (default 3) |
 | `SIMLANE_IDLE_HOURS` | `simlane up` first stops other lanes that nobody used for this long (default 4; 0 turns it off) |
 | `SIMLANE_HOST` | The address the app uses to reach Metro and the servers (default: the LAN address) |
+| `SIMLANE_REMOTE_IDLE_HOURS` | `up --remote` stops sharing after this long without a connected device (default 2; 0 turns it off) |
 | `SIMLANE_REMOTE_HTTPS=0` | `up --remote` uses HTTP, so Tailscale requests no certificate |
 | `SIMLANE_BUILD_CACHE=0` | Build without the compilation cache |
 | `SIMLANE_HOME` | Where state, logs and caches live (default `~/Library/Caches/simlane`) |

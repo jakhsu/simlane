@@ -15,8 +15,17 @@ export const CACHE = process.env.SIMLANE_HOME || join(homedir(), "Library/Caches
 
 /** `key` is what the server was started with. A different key means it must restart. */
 export type ServerState = { port: number; group: number; key: string };
-/** `group` runs `tailscale serve`, which shows `target`, a serve-sim on loopback, at `url`. */
-export type RemoteState = { group: number; port: number; target: string; url: string };
+/**
+ * `group` runs `remote-serve.ts`, which shows `target`, a serve-sim on loopback, at `url`, until no
+ * device was connected for `hours`.
+ */
+export type RemoteState = {
+  group: number;
+  port: number;
+  target: string;
+  url: string;
+  hours: number;
+};
 export type State = {
   checkout: string;
   host?: string;
@@ -86,13 +95,20 @@ export function hoursSince(date: Date, now = Date.now()): number {
   return (now - date.getTime()) / HOUR;
 }
 
-/** After how many hours `simlane up` stops another lane. 0 turns it off. */
-export function idleHours(value: string | undefined): number {
-  if (value === undefined || value === "") return 4;
+function hoursSetting(name: string, value: string | undefined, fallback: number): number {
+  if (value === undefined || value === "") return fallback;
   const hours = Number(value);
-  if (!(hours >= 0)) throw new Error(`SIMLANE_IDLE_HOURS must be 0 or more, not "${value}".`);
+  if (!(hours >= 0)) throw new Error(`${name} must be 0 or more, not "${value}".`);
   return hours;
 }
+
+/** After how many hours `simlane up` stops another lane. 0 turns it off. */
+export const idleHours = (value: string | undefined) =>
+  hoursSetting("SIMLANE_IDLE_HOURS", value, 4);
+
+/** After how many hours without a connected device a shared simulator is shared no more. */
+export const remoteIdleHours = (value: string | undefined) =>
+  hoursSetting("SIMLANE_REMOTE_IDLE_HOURS", value, 2);
 
 export function writeJson(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true });

@@ -28,7 +28,8 @@ This checkout's lane
                               start what is missing and open the app; safe to run again.
                               --watch also pairs an Apple Watch and opens its app.
                               --remote also shows the simulator to your phone, live and with
-                              touch, over Tailscale, until \`down\`
+                              touch, over Tailscale, until \`down\` or 2 hours without a
+                              connected phone (SIMLANE_REMOTE_IDLE_HOURS)
   down                        stop its servers, serve-sim and simulator
   ax [--json]                 what is on screen, with @eN refs and points to tap
   tap <x> <y> | tap @eN       tap, then say whether the screen changed

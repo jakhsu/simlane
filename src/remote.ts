@@ -61,7 +61,7 @@ export const remoteLink = (remote: RemoteState) => `${remote.url}/#token=${remot
 export function isShared(remote: RemoteState | undefined): remote is RemoteState {
   if (!remote) return false;
   const command = attempt(["ps", "-o", "command=", "-p", String(remote.group)]).stdout;
-  return command.includes(` serve --http`) && command.includes(`=${remote.port} ${remote.target}`);
+  return command.includes(`/remote-serve.ts `) && command.includes(` ${remote.port} ${remote.target} `);
 }
 
 /**
@@ -72,15 +72,20 @@ export function isShared(remote: RemoteState | undefined): remote is RemoteState
 export async function share(options: {
   tailnet: Tailnet;
   target: string;
+  /** Without a connected device. 0 is for ever. */
+  hours: number;
+  /** The lane's, where a connected device counts as use. */
+  directory: string;
   known: RemoteState | undefined;
   log: string;
   save: (remote: RemoteState) => void;
 }): Promise<RemoteState> {
-  const { target, known, log, save } = options;
+  const { target, hours, directory, known, log, save } = options;
   const { cli, host, https } = options.tailnet;
   const scheme = https ? "https" : "http";
   const live = isShared(known);
-  if (live && known.target === target && known.url.startsWith(`${scheme}://${host}:`)) return known;
+  const same = live && known.target === target && known.hours === hours;
+  if (same && known.url.startsWith(`${scheme}://${host}:`)) return known;
   if (live) await unshare(known);
   // The same port again when it is free, so the page on the phone only needs a reload.
   const port = firstFreePort(
@@ -88,15 +93,17 @@ export async function share(options: {
     (candidate) => listeningProcess(candidate) !== undefined,
   );
   const group = await startServer({
-    // `-s` keeps the Mac awake only while it has mains power.
-    argv: ["caffeinate", "-s", cli, "serve", `--${scheme}=${port}`, target],
+    argv: [
+      ...[process.execPath, join(import.meta.dir, "remote-serve.ts")],
+      ...[cli, scheme, String(port), target, String(hours), directory],
+    ],
     cwd: "/",
     env: {},
     log,
     ready: /Available within your tailnet/,
     timeoutMs: 30_000,
   });
-  const remote = { group, port, target, url: `${scheme}://${host}:${port}` };
+  const remote = { group, port, target, url: `${scheme}://${host}:${port}`, hours };
   save(remote);
   // The first HTTPS request waits for the certificate, so it is made here and not on the phone.
   const token = remoteToken();

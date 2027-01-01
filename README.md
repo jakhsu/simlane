@@ -36,7 +36,8 @@ worktree a lane, and makes a lane cheap:
   something else booted, such as `simctl boot`.
 - **Apple Watch.** `simlane up --watch` pairs a Watch with the lane's iPhone and opens the Watch app.
 - **On your phone.** `simlane up --remote` shows the simulator live on your phone, and takes touch.
-- **Honest taps.** `tap` and `swipe` say whether the screen changed.
+- **Honest taps.** `tap` and `swipe` wait for the screen to rest, say whether it changed, and list
+  what is new with the refs and points for the next tap. A looping animation does not slow them down.
 
 ## Install
 

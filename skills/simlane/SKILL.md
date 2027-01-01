@@ -17,7 +17,8 @@ If `simlane` is not on the PATH, use `bun run simlane` from the repository root.
    which can take 10 minutes, so run it in the background with a long timeout.
 2. Edit JS. The app updates by itself. Run `up` again only after native changes.
 3. `simlane ax` lists what is on screen as `@eN` refs. Then `simlane tap @eN`, `simlane swipe …`,
-   `simlane type "<text>"`.
+   `simlane type "<text>"`. `tap` and `swipe` print what is new on the screen with its refs, and a
+   ref they do not list still works, so you need no `ax` after them.
 4. `simlane shot` or `simlane record 8` prints a file path. Look at the image before you say that
    the screen works.
 5. When the human wants to look, give them the "Watch it" address that `up` prints: a page that shows

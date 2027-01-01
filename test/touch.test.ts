@@ -1,5 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { describeScreen, parseTouch, screenChanges, swipeSteps, toRatio, watchScreen, type Snapshot } from "../src/touch.ts";
+import {
+  describeChanges,
+  describeScreen,
+  parseTouch,
+  pointOf,
+  screenChanges,
+  settledScreen,
+  swipeSteps,
+  toRatio,
+  watchScreen,
+  type AxNode,
+  type Snapshot,
+} from "../src/touch.ts";
 
 const screen = { width: 400, height: 800 };
 
@@ -24,19 +36,94 @@ describe("arguments", () => {
   });
 });
 
+const node = (ref: string, label: string, y = 300): AxNode => ({
+  ref,
+  role: "button",
+  label,
+  frame: { x: 0, y, w: 40, h: 20 },
+});
+const shows = (...nodes: AxNode[]): Snapshot => ({ screen, nodes });
+
 test("the clock is not a change", () => {
-  const before: Snapshot = {
-    screen,
-    nodes: [
-      { ref: "@e1", label: "9:41", frame: { x: 0, y: 10, w: 40, h: 20 } },
-      { ref: "@e2", label: "Save", frame: { x: 0, y: 300, w: 40, h: 20 } },
-    ],
-  };
-  const changed = [
-    { ref: "@e1", label: "9:42", fields: { label: ["9:41", "9:42"] as [string, string] } },
-    { ref: "@e2", label: "Saved", fields: { label: ["Save", "Saved"] as [string, string] } },
-  ];
-  expect(screenChanges({ added: [], removed: [], changed }, before)).toEqual(['~ "Saved" label']);
+  const before = shows(node("@e1", "9:41", 10), node("@e2", "Save"));
+  const after = shows(node("@e1", "9:42", 10), node("@e2", "Saved"));
+  expect(describeChanges(screenChanges(before, after))).toEqual([
+    '+ @e2 button "Saved" 20,310',
+    'Gone: "Save"',
+  ]);
+});
+
+test("new refs alone are not a change, but the next tap needs them", () => {
+  const before = shows(node("@e1", "Home", 700), node("@e2", "Open"));
+  expect(screenChanges(before, shows(node("@e8", "Home", 700), node("@e9", "Open")))).toMatchObject({
+    added: [],
+    removed: [],
+  });
+  const after = shows(node("@e8", "Home", 700), node("@e9", "Close"));
+  expect(describeChanges(screenChanges(before, after))).toEqual([
+    '+ @e9 button "Close" 20,310',
+    "Same as before, with a new ref:",
+    '  @e8 button "Home" 20,710',
+    'Gone: "Open"',
+  ]);
+});
+
+test("one of two equal elements can go", () => {
+  const row = node("@e1", "Row");
+  expect(screenChanges(shows(row, { ...row, ref: "@e2" }), shows(row)).removed).toHaveLength(1);
+});
+
+test("a ref is tapped at the centre of its part on the screen", () => {
+  expect(pointOf("@e1", shows(node("@e1", "Last row", 790)))).toEqual([20, 795]);
+  expect(() => pointOf("@e9", shows(node("@e1", "Open")))).toThrow("not on the screen");
+});
+
+describe("waiting after a touch", () => {
+  const before = shows(node("@e1", "Open"));
+  /** Each read takes `cost` ms and sees the last screen that began by then. */
+  function play(cost: number, ...timeline: Array<[number, Snapshot]>) {
+    let now = 0;
+    let reads = 0;
+    const read = async () => {
+      reads += 1;
+      const seen = timeline.findLast(([at]) => at <= now)?.[1] ?? before;
+      now += cost;
+      return seen;
+    };
+    const clock = { now: () => now, sleep: async (ms: number) => void (now += ms) };
+    return settledScreen(before, read, clock).then((result) => ({ ...result, now, reads }));
+  }
+
+  test("ends at the second equal read", async () => {
+    const result = await play(700, [0, shows(node("@e2", "Done"))]);
+    expect(result).toMatchObject({ settled: true, reads: 2, now: 1400 });
+  });
+
+  test("does not stop inside a transition", async () => {
+    const end = shows(node("@e2", "Done", 100));
+    const result = await play(50, [0, shows(node("@e2", "Done", 400))], [200, shows(node("@e2", "Done", 200))], [400, end]);
+    expect(result.settled).toBe(true);
+    expect(result.screen).toBe(end);
+  });
+
+  test("gives a slow app time before it calls a touch missed", async () => {
+    const late = await play(50, [900, shows(node("@e2", "Done"))]);
+    expect(late.changes.added).toHaveLength(1);
+    const missed = await play(50);
+    expect(missed.changes).toEqual({ added: [], removed: [], renumbered: [] });
+    expect(missed.now).toBeGreaterThanOrEqual(1200);
+  });
+
+  test("gives up on a screen that never rests", async () => {
+    let y = 100;
+    let now = 0;
+    const result = await settledScreen(before, async () => shows(node("@e1", "Open", (y += 1))), {
+      now: () => now,
+      sleep: async (ms) => void (now += ms),
+    });
+    expect(result.settled).toBe(false);
+    expect(now).toBeLessThan(5000);
+  });
 });
 
 test("lists the screen in one short line per element, without the status bar", () => {

@@ -34,7 +34,7 @@ This checkout's lane
                               itself after an hour without use (SIMLANE_IDLE_HOURS)
   down                        stop its servers, serve-sim and simulator
   ax [--json]                 what is on screen, with @eN refs and points to tap
-  tap <x> <y> | tap @eN       tap, then say whether the screen changed
+  tap <x> <y> | tap @eN       tap, then print what changed, with refs to tap next
   swipe <x1> <y1> <x2> <y2> [--ms 200]
   type <text>                 type into the focused field
   shot [file]                 save a screenshot and print its path. \`screens --pr\` puts

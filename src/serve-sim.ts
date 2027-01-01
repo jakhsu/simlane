@@ -24,6 +24,15 @@ export function serveSimJson<T>(argv: readonly string[], env?: Env): T {
   return JSON.parse(stdout) as T;
 }
 
+/** One accessibility read straight from the helper at `url`, without starting node for it. */
+export async function readScreen<T>(url: string, udid: string): Promise<T> {
+  const response = await fetch(new URL(`/helper/${udid}/ax/snapshot`, url), {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`serve-sim answered ${response.status}: ${await response.text()}`);
+  return (await response.json()) as T;
+}
+
 type Entry = { device?: string; url?: string; pid?: number };
 export type Helper = { url: string; pid: number };
 

@@ -9,6 +9,8 @@ export declare function serveSim(argv: readonly string[], env?: Env): {
     output: string;
 };
 export declare function serveSimJson<T>(argv: readonly string[], env?: Env): T;
+/** One accessibility read straight from the helper at `url`, without starting node for it. */
+export declare function readScreen<T>(url: string, udid: string): Promise<T>;
 export type Helper = {
     url: string;
     pid: number;

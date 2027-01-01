@@ -36,6 +36,8 @@ export type State = {
   memory: Record<string, Record<string, string>>;
   /** The simulator whose serve-sim helper simlane started. */
   serveSim?: string;
+  /** Where that helper answers. */
+  serveSimUrl?: string;
   /** The same for the Watch. */
   watchServeSim?: string;
   /** The simulator's page on the tailnet. It stays here after a stop, to use the same port again. */

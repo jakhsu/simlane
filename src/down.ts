@@ -39,6 +39,7 @@ async function stopLane(own: Lane, state: State): Promise<boolean> {
   }
   if (state.watchServeSim) await stopHelper(state.watchServeSim);
   delete state.serveSim;
+  delete state.serveSimUrl;
   delete state.watchServeSim;
   writeState(own.directory, state);
   for (const { udid, name, state: power } of listSimulators()) {

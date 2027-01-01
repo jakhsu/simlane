@@ -335,6 +335,7 @@ async function start(
   turn?.release();
   const preview = await step("Input", () => startHelper(udid, repaired, token));
   state.serveSim = udid;
+  state.serveSimUrl = preview;
   writeState(directory, state);
   const shareAs = (key: "remote" | "watchRemote", shown: { udid: string; name: string }) =>
     network &&

@@ -28,6 +28,7 @@ static const NSUInteger kMaxDepth = 128;
 static const NSUInteger kMaxNodes = 5000;
 static const NSInteger kWebView = 58;
 static const int kClientTimeoutSeconds = 2;
+static const int kOwnerTimeoutMs = 3000;
 // Nothing can stop an accessibility call that the app never answers, so the process ends itself.
 // The client then uses serve-sim, and the next command starts a new reader.
 static const unsigned kReadTimeoutSeconds = 4;
@@ -196,7 +197,12 @@ static NSDictionary *readScreen(BOOL verify)
 {
   turnOnAutomation();
   Class<ForegroundElement> elements = (Class<ForegroundElement>)NSClassFromString(@"AXElement");
-  id<ForegroundElement> owner = [elements primaryApp];
+  // For a few seconds after the first boot of a simulator, and while apps change, nothing is in front.
+  id<ForegroundElement> owner = nil;
+  for (int waited = 0; [(owner = [elements primaryApp]) pid] <= 0 && waited < kOwnerTimeoutMs; waited += 50) {
+    usleep(50 * 1000);
+    turnOnAutomation();
+  }
   pid_t pid = [owner pid];
   if (pid <= 0) return @{@"error" : @"no app is in front"};
   // In an iPad window the frames start at the window's corner, so a tap would land elsewhere.

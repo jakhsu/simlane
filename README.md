@@ -38,6 +38,10 @@ worktree a lane, and makes a lane cheap:
 - **On your phone.** `simlane up --remote` shows the simulator live on your phone, and takes touch.
 - **Honest taps.** `tap` and `swipe` wait for the screen to rest, say whether it changed, and list
   what is new with the refs and points for the next tap. A looping animation does not slow them down.
+- **Fast reads.** A small program inside the simulator reads the whole screen at once: `ax` takes about
+  0.1 seconds and `tap` 0.7. `up` compiles it with your Xcode. It uses private Apple functions, adapted
+  from [agent-device](https://github.com/callstack/agent-device). When it cannot read a screen, such as
+  a web page, [serve-sim](https://www.npmjs.com/package/serve-sim) does, in about a second.
 
 ## Install
 

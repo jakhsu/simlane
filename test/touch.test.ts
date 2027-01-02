@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { attempt } from "../src/process.ts";
 import {
+  asReader,
   describeChanges,
   describeScreen,
   parseTouch,
@@ -12,6 +16,8 @@ import {
   type AxNode,
   type Snapshot,
 } from "../src/touch.ts";
+import { toReading, type RawScreen } from "../src/reader.ts";
+import { assignRefs } from "../src/refs.ts";
 
 const screen = { width: 400, height: 800 };
 
@@ -53,19 +59,64 @@ test("the clock is not a change", () => {
   ]);
 });
 
-test("new refs alone are not a change, but the next tap needs them", () => {
+test("new refs alone are not a change", () => {
   const before = shows(node("@e1", "Home", 700), node("@e2", "Open"));
-  expect(screenChanges(before, shows(node("@e8", "Home", 700), node("@e9", "Open")))).toMatchObject({
-    added: [],
-    removed: [],
+  const after = shows(node("@e8", "Home", 700), node("@e9", "Open"));
+  expect(screenChanges(before, after)).toEqual({ added: [], removed: [] });
+});
+
+describe("refs", () => {
+  const numbered = (...nodes: AxNode[]) => assignRefs({ next: 1, nodes: [] }, nodes);
+  const refs = (last: ReturnType<typeof numbered>, ...nodes: AxNode[]) =>
+    assignRefs(last, nodes).nodes.map(({ ref }) => ref);
+
+  test("stay with what stays, also when it moves, and are never used again", () => {
+    const last = numbered(node("", "Home", 700), node("", "Open"));
+    expect(refs(last, node("", "Home", 650), node("", "Close"))).toEqual(["@e1", "@e3"]);
   });
-  const after = shows(node("@e8", "Home", 700), node("@e9", "Close"));
-  expect(describeChanges(screenChanges(before, after))).toEqual([
-    '+ @e9 button "Close" 20,310',
-    "Same as before, with a new ref:",
-    '  @e8 button "Home" 20,710',
-    'Gone: "Open"',
-  ]);
+
+  test("are not guessed between elements with one name", () => {
+    const last = numbered(node("", "Delete", 300), node("", "Delete", 400));
+    expect(refs(last, node("", "Delete", 400))).toEqual(["@e2"]);
+    expect(refs(last, node("", "Delete", 350))).toEqual(["@e3"]);
+  });
+});
+
+describe("the reader's answer", () => {
+  const raw = { frame: [0, 300, 40, 20], point: [20, 310] } as const;
+  const read = (...nodes: object[]) =>
+    toReading({ screen, nodes: nodes.map((one) => ({ ...raw, ...one })) } as unknown as RawScreen);
+
+  test("leaves out what is covered, but still sees it move", () => {
+    const { all, reachable } = read({ label: "Under", covered: true }, { label: "Over" });
+    expect(all.nodes.map(({ label }) => label)).toEqual(["Under", "Over"]);
+    expect(reachable.nodes.map(({ label }) => label)).toEqual(["Over"]);
+  });
+
+  test("has the same words as serve-sim's", () => {
+    expect(asReader({ ref: "", role: "tab", label: "Home", value: "1" })).toEqual({
+      ...{ ref: "", role: "tab", label: "Home", state: "selected" },
+    });
+    expect(asReader({ ref: "", role: "tab", label: "Home", value: "0" })).not.toHaveProperty("value");
+  });
+
+  test("names roles and states", () => {
+    const lines = describeScreen(
+      read(
+        { type: 9, label: "Home", traits: String((1n << 28n) | 9n) },
+        { type: 9, label: "Buy", traits: String((1n << 33n) | 257n) },
+        { type: 49, placeholder: "Number", value: "12" },
+        { label: "Scan", point: [5, 302] },
+        { type: 9, frame: [0, 0, 400, 800] },
+      ).reachable,
+    );
+    expect(lines.slice(1)).toEqual([
+      'tab "Home" (selected) 20,310',
+      'button "Buy" (disabled) 20,310',
+      'text field "Number" =12 20,310',
+      'element "Scan" 5,302',
+    ]);
+  });
 });
 
 test("one of two equal elements can go", () => {
@@ -108,9 +159,9 @@ describe("waiting after a touch", () => {
 
   test("gives a slow app time before it calls a touch missed", async () => {
     const late = await play(50, [900, shows(node("@e2", "Done"))]);
-    expect(late.changes.added).toHaveLength(1);
+    expect(late.screen.nodes[0]?.label).toBe("Done");
     const missed = await play(50);
-    expect(missed.changes).toEqual({ added: [], removed: [], renumbered: [] });
+    expect(missed.screen).toBe(before);
     expect(missed.now).toBeGreaterThanOrEqual(1200);
   });
 
@@ -142,4 +193,14 @@ test("reads the Watch screen's points from a screenshot", () => {
   png.writeUInt32BE(416, 16);
   png.writeUInt32BE(496, 20);
   expect(watchScreen(png)).toEqual({ width: 208, height: 248 });
+});
+
+test("the program in the simulator compiles without warnings", () => {
+  const folder = join(import.meta.dir, "../src/reader");
+  const sources = readdirSync(folder).filter((name) => name.endsWith(".m"));
+  const { output } = attempt([
+    ...["xcrun", "--sdk", "iphonesimulator", "clang", "-fsyntax-only", "-Wall", "-Wextra"],
+    ...["-mios-simulator-version-min=15.0", "-fobjc-arc", ...sources.map((name) => join(folder, name))],
+  ]);
+  expect(output).toBe("");
 });

@@ -11,7 +11,11 @@ export type AxNode = {
     /** The React Native testID, when the view has one. */
     id?: string;
     value?: string;
+    /** "selected", "disabled" or both. */
+    state?: string;
     frame?: Frame;
+    /** Where a tap reaches it, which is not the centre when something covers that. */
+    point?: [number, number];
 };
 export type Snapshot = {
     screen: {
@@ -53,28 +57,28 @@ export declare function swipeSteps(touch: Extract<Touch, {
 export type Changes = {
     added: AxNode[];
     removed: AxNode[];
-    renumbered: AxNode[];
 };
 /** What differs between two reads, without the status bar. */
 export declare function screenChanges(before: Snapshot, after: Snapshot): Changes;
-/** Every line an agent needs for its next tap: a ref that is not listed still works. */
-export declare function describeChanges({ added, removed, renumbered }: Changes): string[];
+/** What an agent needs for its next tap: an element that is not listed kept its ref. */
+export declare function describeChanges({ added, removed }: Changes): string[];
 /** One short line per element, without the status bar: the raw JSON costs an agent far more. */
 export declare function describeScreen({ screen, nodes }: Snapshot): string[];
-/** The centre of the part of `ref` that is on the screen. */
+/** Where to tap `ref`. serve-sim gives no point; then it is the centre of the part on the screen. */
 export declare function pointOf(ref: string, { nodes, screen }: Snapshot): [number, number];
 /**
- * Reads the screen until it differs from `before` and two reads agree. serve-sim's own `settle`
- * first waits for the pixels to stop, which a looping animation never does.
+ * Reads the screen until it differs from `before` and has been still for a moment. serve-sim's own
+ * `settle` first waits for the pixels to stop, which a looping animation never does.
  */
 export declare function settledScreen(before: Snapshot, read: () => Promise<Snapshot>, clock?: {
     now: () => number;
     sleep: (ms: number) => Promise<unknown>;
 }): Promise<{
     screen: Snapshot;
-    changes: Changes;
     settled: boolean;
 }>;
+/** serve-sim's element in the reader's words, so that a switch between them shows fewer changes. */
+export declare function asReader(node: AxNode): AxNode;
 export declare function ax(json: boolean): Promise<void>;
 /** The size in points of a Watch screen, from a screenshot: a PNG's header holds its pixels. */
 export declare function watchScreen(png: Buffer): Snapshot["screen"];

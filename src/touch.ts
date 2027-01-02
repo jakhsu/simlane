@@ -7,15 +7,18 @@ import { readFileSync } from "node:fs";
 import { shot } from "./capture.ts";
 import { bootedSimulator, currentLane, type Current } from "./lanes.ts";
 import { sleep } from "./process.ts";
+import { readWithReader } from "./reader.ts";
+import { withRefs } from "./refs.ts";
 import { readScreen, serveSim, serveSimJson } from "./serve-sim.ts";
-import { markUsed } from "./session.ts";
+import { markUsed, recordEvent } from "./session.ts";
 
 // The clock and battery live here; they change on their own.
 const STATUS_BAR_BOTTOM = 54;
 const SWIPE_STEPS = 12;
 const MAX_GONE = 8;
-/** Two equal reads closer together than this can both fall before a transition begins. */
-const READ_GAP_MS = 250;
+/** How long the screen must stay the same: two equal reads can both fall before a transition. */
+const STILL_MS = 250;
+const READ_EVERY_MS = 50;
 /** How long a tap may take to show its first effect before it counts as missed. */
 const MISSED_AFTER_MS = 1200;
 const SETTLE_TIMEOUT_MS = 4000;
@@ -28,7 +31,11 @@ export type AxNode = {
   /** The React Native testID, when the view has one. */
   id?: string;
   value?: string;
+  /** "selected", "disabled" or both. */
+  state?: string;
   frame?: Frame;
+  /** Where a tap reaches it, which is not the centre when something covers that. */
+  point?: [number, number];
 };
 export type Snapshot = { screen: { width: number; height: number }; nodes: AxNode[] };
 export type Touch =
@@ -96,13 +103,13 @@ export function swipeSteps(touch: Extract<Touch, { kind: "swipe" }>, screen: Sna
 const inStatusBar = (frame: Frame | undefined) =>
   frame !== undefined && frame.y + frame.h <= STATUS_BAR_BOTTOM;
 
-/** What an element shows, without its ref: serve-sim can give a whole unchanged screen new refs. */
-function content({ role, label, value, id, frame }: AxNode): string {
+/** What an element shows, without its ref. */
+function content({ role, label, value, state, id, frame }: AxNode): string {
   const box = frame && [frame.x, frame.y, frame.w, frame.h].map(Math.round);
-  return JSON.stringify([role, label, value, id, box]);
+  return JSON.stringify([role, label, value, state, id, box]);
 }
 
-export type Changes = { added: AxNode[]; removed: AxNode[]; renumbered: AxNode[] };
+export type Changes = { added: AxNode[]; removed: AxNode[] };
 
 /** What differs between two reads, without the status bar. */
 export function screenChanges(before: Snapshot, after: Snapshot): Changes {
@@ -113,42 +120,39 @@ export function screenChanges(before: Snapshot, after: Snapshot): Changes {
     old.set(key, [...(old.get(key) ?? []), node]);
   }
   const added: AxNode[] = [];
-  const renumbered: AxNode[] = [];
   for (const node of after.nodes) {
     if (inStatusBar(node.frame)) continue;
-    const same = old.get(content(node))?.shift();
-    if (!same) added.push(node);
-    else if (same.ref !== node.ref) renumbered.push(node);
+    if (!old.get(content(node))?.shift()) added.push(node);
   }
-  return { added, removed: [...old.values()].flat(), renumbered };
+  return { added, removed: [...old.values()].flat() };
 }
 
 const isSame = ({ added, removed }: Changes) => added.length + removed.length === 0;
 
-/** Every line an agent needs for its next tap: a ref that is not listed still works. */
-export function describeChanges({ added, removed, renumbered }: Changes): string[] {
+/** What an agent needs for its next tap: an element that is not listed kept its ref. */
+export function describeChanges({ added, removed }: Changes): string[] {
   const names = [...new Set(removed.map(({ label }) => label).filter(Boolean))];
   const stays = new Set(added.map(({ label }) => label));
   const gone = names.filter((name) => !stays.has(name));
   const more = gone.length > MAX_GONE ? `, … ${gone.length - MAX_GONE} more` : "";
   return [
     ...added.map((node) => `+ ${describeNode(node)}`),
-    ...(renumbered.length > 0 ? ["Same as before, with a new ref:"] : []),
-    ...renumbered.map((node) => `  ${describeNode(node)}`),
     ...(gone.length > 0
       ? [`Gone: ${gone.slice(0, MAX_GONE).map((name) => JSON.stringify(name)).join(", ")}${more}`]
       : []),
   ];
 }
 
-function describeNode({ ref, role, label, value, id, frame }: AxNode): string {
+function describeNode({ ref, role, label, value, state, id, frame, point }: AxNode): string {
+  const [x, y] = point ?? (frame ? [frame.x + frame.w / 2, frame.y + frame.h / 2] : []);
   return [
     ref,
     role,
     label && JSON.stringify(label),
     value && `=${value}`,
+    state && `(${state})`,
     id && `#${id}`,
-    frame && `${Math.round(frame.x + frame.w / 2)},${Math.round(frame.y + frame.h / 2)}`,
+    x !== undefined && y !== undefined && `${Math.round(x)},${Math.round(y)}`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -157,14 +161,15 @@ function describeNode({ ref, role, label, value, id, frame }: AxNode): string {
 /** One short line per element, without the status bar: the raw JSON costs an agent far more. */
 export function describeScreen({ screen, nodes }: Snapshot): string[] {
   return [
-    `${screen.width}x${screen.height} points; each line: ref role "label" =value #testID x,y (centre)`,
+    `${screen.width}x${screen.height} points; each line: ref role "label" =value (state) #testID x,y`,
     ...nodes.filter(({ frame }) => !inStatusBar(frame)).map(describeNode),
   ];
 }
 
-/** The centre of the part of `ref` that is on the screen. */
+/** Where to tap `ref`. serve-sim gives no point; then it is the centre of the part on the screen. */
 export function pointOf(ref: string, { nodes, screen }: Snapshot): [number, number] {
-  const frame = nodes.find((node) => node.ref === ref)?.frame;
+  const { frame, point } = nodes.find((node) => node.ref === ref) ?? {};
+  if (point) return point;
   if (!frame) throw new UsageError(`${ref} is not on the screen now. Run \`simlane ax\` for new refs.`);
   const middle = (start: number, size: number, limit: number) =>
     (Math.max(0, start) + Math.min(limit, start + size)) / 2;
@@ -172,50 +177,82 @@ export function pointOf(ref: string, { nodes, screen }: Snapshot): [number, numb
 }
 
 /**
- * Reads the screen until it differs from `before` and two reads agree. serve-sim's own `settle`
- * first waits for the pixels to stop, which a looping animation never does.
+ * Reads the screen until it differs from `before` and has been still for a moment. serve-sim's own
+ * `settle` first waits for the pixels to stop, which a looping animation never does.
  */
 export async function settledScreen(
   before: Snapshot,
   read: () => Promise<Snapshot>,
   clock = { now: () => performance.now(), sleep: sleep as (ms: number) => Promise<unknown> },
-): Promise<{ screen: Snapshot; changes: Changes; settled: boolean }> {
+): Promise<{ screen: Snapshot; settled: boolean }> {
   const started = clock.now();
-  let previous: Snapshot | undefined;
+  let still: { screen: Snapshot; since: number } | undefined;
   for (;;) {
     const readAt = clock.now();
     const screen = await read();
-    const changes = screenChanges(before, screen);
-    const settled = previous !== undefined && isSame(screenChanges(previous, screen));
+    if (!still || !isSame(screenChanges(still.screen, screen))) still = { screen, since: readAt };
     const elapsed = clock.now() - started;
-    if (settled && (!isSame(changes) || elapsed >= MISSED_AFTER_MS)) return { screen, changes, settled };
-    if (elapsed >= SETTLE_TIMEOUT_MS) return { screen, changes, settled: false };
-    previous = screen;
-    await clock.sleep(Math.max(0, READ_GAP_MS - (clock.now() - readAt)));
+    const changed = !isSame(screenChanges(before, screen));
+    if (readAt - still.since >= STILL_MS && (changed || elapsed >= MISSED_AFTER_MS)) {
+      return { screen, settled: true };
+    }
+    if (elapsed >= SETTLE_TIMEOUT_MS) return { screen, settled: false };
+    await clock.sleep(Math.max(0, READ_EVERY_MS - (clock.now() - readAt)));
   }
 }
 
+/** serve-sim's element in the reader's words, so that a switch between them shows fewer changes. */
+export function asReader(node: AxNode): AxNode {
+  if (node.role === "GenericElement") return { ...node, role: "element" };
+  if (node.role !== "tab") return node;
+  const { value, ...tab } = node;
+  return value === "1" ? { ...tab, state: "selected" } : tab;
+}
+
+type Look = { glance: Snapshot; reachable: () => Promise<Snapshot> };
+
 /**
- * Reads this lane's screen from its serve-sim helper. The helper ends with its simulator, so an
- * answer also proves that the simulator is booted, without the 150 ms that `simctl list` takes.
+ * Reads this lane's screen. An answer also proves that the simulator is booted, without the 150 ms
+ * that `simctl list` takes. serve-sim reads what the reader cannot, such as a web page, and then
+ * the rest of this command too: the two describe some elements differently.
  */
 async function openScreen(current: Current) {
   const { serveSim: helped, serveSimUrl } = current.state;
-  if (helped && serveSimUrl) {
-    const read = () => readScreen<Snapshot>(serveSimUrl, helped);
-    const first = await read().catch(() => undefined);
-    if (first) {
-      markUsed(current.lane.directory);
-      return { udid: helped, first, read };
+  const { directory } = current.lane;
+  const udid = helped ?? bootedSimulator(current).udid;
+
+  const slowly = async (): Promise<Snapshot> => {
+    const quick = serveSimUrl && helped && (await readScreen<Snapshot>(serveSimUrl, helped).catch(() => undefined));
+    if (quick) return quick;
+    return serveSimJson<Snapshot>(["ax", "--refs", "-d", bootedSimulator(current).udid]);
+  };
+  let useReader = !process.env.SIMLANE_NO_READER;
+  const look = async (verify: boolean): Promise<Look> => {
+    if (useReader) {
+      try {
+        const { all, reachable } = await readWithReader(udid, verify);
+        const verified = async () =>
+          verify ? reachable : (await look(true)).reachable();
+        return { glance: all, reachable: verified };
+      } catch (error) {
+        useReader = false;
+        recordEvent({ event: "reader-fallback", lane: current.lane.id, reason: String(error) });
+      }
     }
-  }
-  const { udid } = bootedSimulator(current);
-  const read = async () => serveSimJson<Snapshot>(["ax", "--refs", "-d", udid]);
-  return { udid, first: await read(), read };
+    const read = await slowly();
+    const screen = { ...read, nodes: read.nodes.map(asReader) };
+    return { glance: screen, reachable: async () => screen };
+  };
+
+  const first = await look(true);
+  markUsed(directory);
+  return { udid, first, look };
 }
 
 export async function ax(json: boolean) {
-  const { first: snapshot } = await openScreen(await currentLane());
+  const current = await currentLane();
+  const { first } = await openScreen(current);
+  const snapshot = withRefs(current.lane.directory, await first.reachable());
   console.log(json ? JSON.stringify(snapshot) : describeScreen(snapshot).join("\n"));
 }
 
@@ -245,7 +282,9 @@ async function touchWatch(action: Touch): Promise<number> {
 export async function touch(argv: readonly string[], watch = false): Promise<number> {
   const action = parseTouch(argv);
   if (watch) return touchWatch(action);
-  const { udid, first: before, read } = await openScreen(await currentLane());
+  const current = await currentLane();
+  const { udid, first, look } = await openScreen(current);
+  const before = withRefs(current.lane.directory, await first.reachable());
 
   let sent;
   if (action.kind === "swipe") {
@@ -263,7 +302,10 @@ export async function touch(argv: readonly string[], watch = false): Promise<num
     );
     return 0;
   }
-  const { changes, settled } = await settledScreen(before, read);
+  let last = first;
+  const { settled } = await settledScreen(first.glance, async () => (last = await look(false)).glance);
+  const after = withRefs(current.lane.directory, await last.reachable());
+  const changes = screenChanges(before, after);
   if (isSame(changes)) {
     console.log(
       `Sent, but the screen did not change. The ${action.kind} missed, or its target has no accessibility change; take a screenshot before you send it again.`,

@@ -19,6 +19,7 @@ import {
   stopServer,
 } from "./process.ts";
 import { reclaimMinutes, reservePlace, takeTurn, waitMinutes } from "./queue.ts";
+import { startReader } from "./reader.ts";
 import { isShared, remoteLink, remoteToken, share, tailnet } from "./remote.ts";
 import { serveSim, startHelper } from "./serve-sim.ts";
 import {
@@ -334,6 +335,11 @@ async function start(
   }
   turn?.release();
   const preview = await step("Input", () => startHelper(udid, repaired, token));
+  await step("Reader", () =>
+    startReader(udid).catch((error: unknown) =>
+      say("Reader", `did not start, so ax and tap use serve-sim, which takes longer: ${error}`),
+    ),
+  );
   state.serveSim = udid;
   state.serveSimUrl = preview;
   writeState(directory, state);
